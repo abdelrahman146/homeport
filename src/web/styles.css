@@ -5,7 +5,7 @@
 }
 :root[data-theme='dark'] { --ink: #fff; --soft: #e2d8e8; --well: rgb(255 255 255 / 0.13); --line: rgb(255 255 255 / 0.13); --bad: #ffb3bd; --glass: rgb(30 20 44 / 0.72); }
 * { box-sizing: border-box; margin: 0; }
-html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #160b22; -webkit-text-size-adjust: 100%; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--near, #160b22); -webkit-text-size-adjust: 100%; }
 body { font: 500 1rem/1.35 var(--font), system-ui, sans-serif; color: #fff; -webkit-tap-highlight-color: transparent; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 h1, h2, h3, b { font-weight: 650; }
@@ -33,11 +33,13 @@ canvas, .fading { display: block; }
 .clock time i { display: inline-block; font-style: normal; animation: roll 0.55s cubic-bezier(0.2, 0.9, 0.25, 1); }
 @keyframes roll { from { transform: translateY(45%); opacity: 0; filter: blur(8px); } }
 
-.icon { display: block; aspect-ratio: 1; }
-.icon > * { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* The picture lies on top and has no say in the size: Safari would stretch the square to fit it. */
+.icon { display: block; position: relative; aspect-ratio: 1; }
+.icon > * { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .icon .letter { display: grid; place-items: center; border-radius: 24%; background: var(--accent); color: var(--on-accent); font-weight: 650; container-type: size; }
 .icon .letter { font-size: 2.6rem; }
-.icon.system { border-radius: 24%; color: #fff; background: linear-gradient(rgb(255 255 255 / 0.26), rgb(255 255 255 / 0.1)), rgb(52 36 72 / 0.52); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3); padding: 15%; }
+.icon.system { border-radius: 24%; color: #fff; background: linear-gradient(rgb(255 255 255 / 0.26), rgb(255 255 255 / 0.1)), rgb(52 36 72 / 0.52); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3); }
+.icon.system > svg { inset: 15%; width: 70%; height: 70%; }
 
 .dock > * { position: absolute; left: -50px; top: -100px; width: 100px; height: 100px; transform-origin: 50% 100%; will-change: transform; }
 .dock a { text-decoration: none; }
