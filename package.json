@@ -1,0 +1,64 @@
+{
+  "name": "homeport",
+  "version": "0.1.0",
+  "description": "One address for the apps that run on your computer: a dashboard and nginx in front of them, reachable from your devices through Tailscale.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/abdelrahman146/homeport.git"
+  },
+  "keywords": [
+    "homelab",
+    "dashboard",
+    "self-hosted",
+    "tailscale",
+    "nginx",
+    "reverse-proxy",
+    "macos"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "homeport": "dist/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "assets"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "setup": "npm install && npm run build && node dist/cli/index.js install"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "hono": "^5.0.3",
+    "sharp": "^0.35.6",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fontsource-variable/albert-sans": "^6.0.0",
+    "@fontsource-variable/figtree": "^6.0.0",
+    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource-variable/onest": "^5.3.2",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@fontsource-variable/urbanist": "^5.3.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

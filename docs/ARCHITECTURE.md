@@ -1,0 +1,65 @@
+# Architecture
+
+One Node.js process, started by macOS at login. It runs nginx as its child, answers the dashboard, and watches `config.yaml`.
+
+| Part | File |
+| --- | --- |
+| Config: reading, checking, changing single values | `src/server/config.ts` |
+| nginx: writing its config, running and restarting it | `src/server/nginx.ts` |
+| Apps: whether they answer, starting and stopping | `src/server/apps.ts` |
+| Who may do what: names, sign-in | `src/server/access.ts` |
+| Dashboard and its API | `src/server/app.ts`, `src/web` |
+| Icons and the picture for links, drawn from the logo | `src/server/logo.ts`, `src/server/draw.ts`, `assets` |
+| The desktop: where everything is, gestures, motion | `src/web/desktop.ts`, `src/web/motion.ts` |
+| What is on it: dock, control centre, all apps, sign-in | `src/web/main.tsx` |
+| Glass and backgrounds, drawn with WebGL | `src/web/glass.ts`, `src/web/wallpapers.ts` |
+| The light through the day | `src/web/scene.ts` |
+| Settings of the look, kept in the browser of each device | `src/web/settings.ts`, `src/web/Settings.tsx` |
+| Tailscale | `src/server/tailscale.ts` |
+| Starting at login | `src/cli/macos.ts` |
+| Commands | `src/cli` |
+
+## Requests
+
+* nginx listens on `127.0.0.1:<port>` and the dashboard on the port after it. Nothing listens on the network; Tailscale brings requests in.
+* Only known names are answered (`localhost`, those from Tailscale, `hosts` in the config), for every app. This stops websites that point their own name at `127.0.0.1` (DNS rebinding).
+* `/apps/<id>/` goes to the port of the app, without that path and with `X-Forwarded-Prefix`. Uploads and answers are not buffered, and WebSockets pass.
+* When nothing listens there, nginx asks the dashboard for a page instead. Errors an app sends itself pass unchanged.
+
+## Config
+
+* A change is checked by Homeport, then by `nginx -t`, and only then used. The last good file is kept in `run/last-good.yaml` for a restart in between.
+* A mistake in `nginx/extra` turns only those rules off.
+* A new `port` needs a restart, because Tailscale and the browser point at the old one.
+* The names from Tailscale are kept in `run/names.json`: at login Homeport can be up first.
+
+## Apps
+
+* An app runs if its `health` address answers with anything below 500. Nothing else is assumed about it.
+* `start` may stay in the foreground or go to the background. It gets a process group of its own, so apps outlive Homeport.
+* Without `stop`, that group is ended. It is recognised by number and starting time, since numbers are used again.
+* Apps always get the same few environment variables, whoever starts them. `PATH` is the one of the terminal that last ran `homeport start`.
+
+## The admin
+
+* The password is stored as a scrypt hash. The session is a signed cookie for 30 days, limited to `/api`, so it is not sent to the apps. A new password ends every session.
+* The browser sends only the id of an app. Commands come from the config alone.
+* After four wrong passwords each try has to wait, up to a minute.
+
+## Room for more
+
+Computer status, several computers, public sharing, widgets and notifications are planned, and none of them is built. What they can rest on: `/api/view` describes everything the dashboard shows, Tailscale is one file with "send the address here" and "take it back", and the system-specific part is one file as well.
+
+## The logo
+
+`assets/logo.svg` is Homeport's own, and `logo:` in the config takes its place. `draw.ts` turns either into every icon and `share.jpg`, in a process of its own, into `run/logo/<version>`. The version is made of the file, its date and the name; it stands in every address, so browsers get a new logo at once. A logo that cannot be used is reported like a mistake in the config, and Homeport's own stays.
+
+`assets/evening.jpg` is the background "Dunes" at 19:20. `assets/fonts` is Urbanist as TrueType, which the drawing of text needs; both come from the packages the dashboard uses.
+
+## The look
+
+React says what is there, and `Desktop` moves it: one loop per screen refresh places the dock, the panels and the clock, and hands the glass panes to `Glass`, which draws them with the background on one canvas. Without WebGL the panes are plain elements with the blur of the browser.
+
+* **A new background** is one entry in `WALLPAPERS`: a name, a GLSL function `scene(u, soft)` and its colours at noon and at night. Sunrise and sunset are shared. A test checks that white text stays readable on its sky.
+* **A new font** is a `@fontsource-variable` package, its import in `main.tsx` and an entry in `FONTS`. A browser only loads the fonts it shows.
+* All apps share the address and so the storage of the browser. The settings are saved under `homeport settings`.

@@ -1,0 +1,333 @@
+import '@fontsource-variable/albert-sans';
+import '@fontsource-variable/figtree';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/onest';
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/urbanist';
+import './styles.css';
+import { type FormEvent, type MouseEvent, type ReactNode, StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { AppState, AppView, View } from '../shared/types.ts';
+import { SettingsPanel, Switch } from './Settings.tsx';
+import { Desktop, type Model, type Open, dockRoom } from './desktop.ts';
+import { ACCENTS, FONTS, settings, useSettings } from './settings.ts';
+
+async function send(path: string, json: object = {}) {
+  const answer = await fetch(path, { method: 'POST', body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } }).catch(() => { throw new Error('The computer cannot be reached.'); });
+  if (!answer.ok) throw new Error(((await answer.json().catch(() => ({}))) as { error?: string }).error ?? 'Something went wrong.');
+}
+
+/** What runs on the computer, asked again every few seconds while somebody is looking. */
+function useView() {
+  const [view, setView] = useState<View | null>(null);
+  const [lost, setLost] = useState(false);
+  const refresh = useCallback(async () => {
+    try {
+      const answer = await fetch('/api/view');
+      if (!answer.ok) throw new Error();
+      setView((await answer.json()) as View);
+      setLost(false);
+    } catch { setLost(true); }
+  }, []);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => { clearTimeout(timer); if (document.hidden) return; await refresh(); clearTimeout(timer); timer = setTimeout(() => void tick(), 3000); };
+    void tick();
+    const wake = () => void tick();
+    document.addEventListener('visibilitychange', wake);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', wake); };
+  }, [refresh]);
+  return { view, lost, refresh };
+}
+
+const NO_APPS = 'No apps yet. Add the first one to config.yaml, in the homeport folder of this computer. It shows up here as soon as you save.';
+const STATES: Record<AppState, string> = { running: 'Running', stopped: 'Off', starting: 'Starting…', stopping: 'Stopping…' };
+
+const Icon = ({ app }: { app: AppView }) => <span className="icon" aria-hidden="true">{app.icon ? <img src={app.icon} alt="" draggable={false} /> : <span className="letter">{[...app.name][0]?.toUpperCase()}</span>}</span>;
+const Gear = () => <span className="icon system" aria-hidden="true"><svg viewBox="0 0 100 100"><path fill="currentColor" fillRule="evenodd" d="M44 17h12l2.4 9.3 6.8 2.8 8.3-4.9 8.4 8.4-4.9 8.3 2.8 6.8L89 50v0l-9.2 6.3-2.8 6.8 4.9 8.3-8.4 8.4-8.3-4.9-6.8 2.8L56 83H44l-2.4-9.3-6.8-2.8-8.3 4.9-8.4-8.4 4.9-8.3-2.8-6.8L11 50l9.2-6.3 2.8-6.8-4.9-8.3 8.4-8.4 8.3 4.9 6.8-2.8zM50 36a14 14 0 1 0 0 28 14 14 0 0 0 0-28z" /></svg></span>;
+const Grid = () => <span className="icon system" aria-hidden="true"><svg viewBox="0 0 100 100" fill="currentColor">{[26, 50, 74].flatMap((y) => [26, 50, 74].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="7.5" />))}</svg></span>;
+
+/** Tells the time in the way that was chosen: like the device, or always with 24 or 12 hours. */
+function Clock() {
+  const { clock } = useSettings();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => { clearTimeout(timer); setNow(new Date()); timer = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 20); };
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', tick); };
+  }, []);
+  const hourCycle = clock === '24' ? 'h23' : clock === '12' ? 'h12' : (new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle ?? 'h23');
+  const time = new Intl.DateTimeFormat('en-GB', { hour: hourCycle.startsWith('h2') ? '2-digit' : 'numeric', minute: '2-digit', hourCycle }).formatToParts(now).filter((p) => ['hour', 'literal', 'minute'].includes(p.type)).map((p) => p.value).join('').trim();
+  return (
+    <div data-part="clock" className="clock">
+      <p>{new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(now)}</p>
+      <time data-part="digits" dateTime={now.toISOString()} aria-label={time}>{[...time].map((c, i, all) => <span key={all.length - i} aria-hidden="true"><i key={c}>{c}</i></span>)}</time>
+    </div>
+  );
+}
+
+const Failure = ({ children }: { children: string }) => <pre role="alert" className="failure" dir="auto">{children}</pre>;
+
+function SignIn({ open, about, onClose, onDone }: { open: boolean; about: string; onClose: () => void; onDone: () => Promise<void> }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) { setError(null); dialog.current?.showModal(); } else dialog.current?.close(); }, [open]);
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    setBusy(true);
+    setError(null);
+    try {
+      await send('/api/login', Object.fromEntries(new FormData(form)));
+      form.reset();
+      await onDone();
+      onClose();
+    } catch (problem) { setError((problem as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <dialog ref={dialog} aria-labelledby="sign-in" onClose={onClose}>
+      <form onSubmit={(e) => void submit(e)}>
+        <h2 id="sign-in">Sign in</h2>
+        <p>{about}</p>
+        <label>Username<input name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" required /></label>
+        <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+        {error && <Failure>{error}</Failure>}
+        <div className="buttons"><button type="button" className="quiet" onClick={onClose}>Cancel</button><button className="main" disabled={busy}>Sign in</button></div>
+      </form>
+    </dialog>
+  );
+}
+
+/** Starting and stopping, with what is on its way right now. */
+function useApps(view: View | null, refresh: () => Promise<void>) {
+  const [doing, setDoing] = useState<Record<string, AppState>>({});
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  const control = async (id: string, what: 'start' | 'stop') => {
+    const without = <T,>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== id));
+    setDoing((d) => ({ ...d, [id]: what === 'start' ? 'starting' : 'stopping' }));
+    setFailed(without);
+    let fine = true;
+    try { await send(`/api/apps/${id}/${what}`); } catch (error) { fine = false; setFailed((f) => ({ ...f, [id]: (error as Error).message })); }
+    await refresh();
+    setDoing(without);
+    return fine;
+  };
+  const apps = (view?.apps ?? []).map((a) => { const state = doing[a.id] ?? a.state; return { ...a, state, error: failed[a.id] ?? (state === 'stopped' ? a.error : null) }; });
+  return { apps, control };
+}
+
+/** The strongest colour of a picture, for the moment in which its app fills the screen. */
+function colorOf(img: HTMLImageElement | null) {
+  try {
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    c.drawImage(img!, 0, 0, 12, 12);
+    const { data } = c.getImageData(0, 0, 12, 12);
+    let [r, g, b, all] = [0, 0, 0, 0];
+    for (let i = 0; i < data.length; i += 4) { const [x, y, z] = [data[i]!, data[i + 1]!, data[i + 2]!]; const w = ((data[i + 3]! / 255) * (8 + Math.max(x, y, z) - Math.min(x, y, z))) ** 1.5; r += x * w; g += y * w; b += z * w; all += w; }
+    return all ? `rgb(${Math.round(r / all)} ${Math.round(g / all)} ${Math.round(b / all)})` : null;
+  } catch { return null; }
+}
+
+const useWidth = () => { const [w, set] = useState(innerWidth); useEffect(() => { const on = () => set(innerWidth); addEventListener('resize', on); return () => removeEventListener('resize', on); }, []); return w; };
+
+/** What is open. The settings have an address of their own, so the back button of a phone closes them. */
+function useOpen() {
+  const [open, setOpen] = useState<{ what: Open; menuOf: string | null }>(() => ({ what: location.hash === '#settings' && !location.pathname.startsWith('/apps/') ? 'settings' : null, menuOf: null }));
+  useEffect(() => {
+    const back = () => setOpen((o) => (location.hash === '#settings' ? { what: 'settings', menuOf: null } : o.what === 'settings' ? { what: null, menuOf: null } : o));
+    addEventListener('popstate', back);
+    return () => removeEventListener('popstate', back);
+  }, []);
+  const show = useCallback((what: Open, menuOf: string | null = null) => {
+    const there = location.hash === '#settings';
+    if (what === 'settings' && !there) history.pushState({ own: true }, '', '#settings');
+    if (what !== 'settings' && there) { if ((history.state as { own?: boolean } | null)?.own) history.back(); else history.replaceState(null, '', location.pathname); }
+    setOpen({ what, menuOf });
+  }, []);
+  return { ...open, show };
+}
+
+function App() {
+  const { view, lost, refresh } = useView();
+  const { apps, control } = useApps(view, refresh);
+  const chosen = useSettings();
+  const { what: open, menuOf, show } = useOpen();
+  const [signIn, setSignIn] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const width = useWidth();
+  const root = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const splash = useRef<HTMLDivElement>(null);
+  const desktop = useRef<Desktop | null>(null);
+  const away = /^\/apps\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
+
+  useEffect(() => { if (!note) return; const timer = setTimeout(() => setNote(null), 6000); return () => clearTimeout(timer); }, [note]);
+  useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && open) show(null); }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, [open, show]);
+  // The keyboard goes into what was opened, and back to where it was afterwards.
+  const cameFrom = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) { if (document.activeElement === document.body) cameFrom.current?.focus({ preventScroll: true }); cameFrom.current = null; return; }
+    if (document.activeElement !== document.body) cameFrom.current ??= document.activeElement as HTMLElement;
+    const timer = setTimeout(() => root.current?.querySelector<HTMLElement>(`[data-part="${open}"] :is(h2, a, button:enabled)`)?.focus({ preventScroll: true }), 280);
+    return () => clearTimeout(timer);
+  }, [open]);
+  // Coming back with the back button can show this page exactly as it was left.
+  useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) { setLeaving(false); splash.current!.hidden = true; void refresh(); } }; addEventListener('pageshow', back); return () => removeEventListener('pageshow', back); }, [refresh]);
+
+  /** The app grows out of its icon until it fills the screen, and then it is there. */
+  const enter = (app: AppView) => {
+    const address = `/apps/${app.id}/`;
+    const from = [...root.current!.querySelectorAll<HTMLElement>(`[data-app="${CSS.escape(app.id)}"] .icon`)].find((i) => i.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+    if (!from || !settings().motion) { location.assign(address); return; }
+    const box = from.getBoundingClientRect();
+    const el = splash.current!;
+    el.style.background = colorOf(from.querySelector('img')) ?? 'var(--accent)';
+    el.replaceChildren(from.cloneNode(true));
+    el.hidden = false;
+    setLeaving(true);
+    el.animate([{ left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, borderRadius: `${box.width * 0.24}px` }, { left: 0, top: 0, width: '100%', height: '100%', borderRadius: 0 }], { duration: 440, easing: 'cubic-bezier(.3,.9,.25,1)', fill: 'both' });
+    setTimeout(() => location.assign(address), 360);
+  };
+  const start = async (app: AppView, thenOpen: boolean) => {
+    if (await control(app.id, 'start')) { if (thenOpen) enter(app); } else if (!away) show('control');
+  };
+  const launch = (app: AppView) => {
+    if (app.state === 'starting' || app.state === 'stopping' || leaving) return;
+    if (app.state === 'running') { enter(app); return; }
+    if (app.canStart) { show(null); void start(app, true); return; }
+    if (!view?.admin && view?.canLogin) setSignIn(`${app.name} isn't running. Sign in to start it.`);
+    else setNote(view?.admin ? `${app.name} isn't running, and the config does not say how to start it.` : `${app.name} isn't running. Start it on the computer.`);
+  };
+  const choose = (id: string) => {
+    if (id === '@apps') show(open === 'apps' ? null : 'apps');
+    else if (id === '@settings') show(open === 'settings' ? null : 'settings');
+    else { const app = apps.find((a) => a.id === id); if (app) launch(app); }
+  };
+
+  const latest = useRef({ choose, show });
+  latest.current = { choose, show };
+  const starting = apps.filter((a) => a.state === 'starting').map((a) => a.id);
+  const model: Model = { open, menuOf, settings: chosen, starting: new Set(starting), away: Boolean(away && view), leaving };
+  useLayoutEffect(() => {
+    const css = document.documentElement.style;
+    const font = FONTS.find((f) => f.id === chosen.font)!;
+    css.setProperty('--font', `'${font.family}'`);
+    css.setProperty('--gap', `${font.gap}em`);
+    css.setProperty('--clock', { light: '300', regular: '560', bold: '780' }[chosen.weight]!);
+    css.setProperty('--accent', ACCENTS.find((a) => a.id === chosen.accent)!.color);
+    document.documentElement.toggleAttribute('data-calm', !chosen.motion);
+  }, [chosen]);
+  useLayoutEffect(() => {
+    if (desktop.current) desktop.current.sync(model);
+    else desktop.current = new Desktop(root.current!, canvas.current!, model, { open: (what, of) => latest.current.show(what, of), choose: (id) => latest.current.choose(id) });
+  });
+  useEffect(() => () => { desktop.current?.end(); desktop.current = null; }, []);
+
+  const link = (app: AppView) => ({ href: `/apps/${app.id}/`, draggable: false, 'data-app': app.id, onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); launch(app); } });
+  const slots = dockRoom(width);
+  const docked = apps.slice(0, Math.max(1, slots - 1));
+  const gearFits = docked.length + 2 <= slots;
+  const chosenApp = apps.find((a) => a.id === menuOf);
+  const awayApp = apps.find((a) => a.id === away);
+  const name = view?.name ?? '';
+  const notices = (
+    <>
+      {lost && <p role="status">The computer can't be reached. Trying again…</p>}
+      {view?.problem && open !== 'settings' && <p role="alert">{view.problem}</p>}
+      {note && <p role="status">{note}</p>}
+    </>
+  );
+  return (
+    <div ref={root} className="desk">
+      <canvas ref={canvas} aria-hidden="true" />
+      <div data-part="safe" className="safe" />
+      {view && (
+        <>
+          <header className="bar">
+            {away ? <a href="/" dir="auto">{name}</a> : <h1 dir="auto">{name}</h1>}
+            {!away && <button type="button" data-part="toggle" aria-label="Control centre" aria-expanded={open === 'control'} onClick={() => show(open === 'control' ? null : 'control')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="3" width="20" height="7.6" rx="3.8" /><rect x="2" y="13.4" width="20" height="7.6" rx="3.8" /><circle cx="6" cy="6.8" r="1.6" fill="currentColor" /><circle cx="18" cy="17.2" r="1.6" fill="currentColor" /></svg></button>}
+          </header>
+          {away ? <AwayCard app={awayApp} view={view} onStart={() => void (awayApp && start(awayApp, false))} onSignIn={() => setSignIn('To start and stop apps on this computer.')} /> : (
+            <>
+              <Clock />
+              <nav data-part="apps" data-panel className="apps" aria-label="All apps" inert={open !== 'apps'}>
+                {apps.map((a) => <a key={a.id} data-tile {...link(a)}><Icon app={a} /><b dir="auto">{a.name}</b><small>{a.state === 'running' ? '\u00a0' : STATES[a.state]}</small></a>)}
+                <button type="button" data-tile onClick={() => show('settings')}><Gear /><b>Settings</b><small>{'\u00a0'}</small></button>
+              </nav>
+              <nav className="dock" aria-label="Dock" inert={open === 'settings' && width < 940}>
+                {docked.map((a) => <a key={a.id} data-dock={a.id} data-name={a.name} data-state={a.state} aria-label={`${a.name}, ${STATES[a.state].toLowerCase()}`} {...link(a)}><Icon app={a} /><u /></a>)}
+                {gearFits && <button type="button" data-dock="@settings" data-name="Settings" aria-label="Settings" onClick={() => choose('@settings')}><Gear /></button>}
+                <button type="button" data-dock="@apps" data-name="All apps" aria-label="All apps" aria-expanded={open === 'apps'} onClick={() => choose('@apps')}><Grid /></button>
+              </nav>
+              <div data-part="tip" className="tip" aria-hidden="true" />
+              <div data-part="menu" data-panel className="menu" role="menu" aria-label={chosenApp?.name} inert={open !== 'menu'}>
+                {chosenApp && <>
+                  <button type="button" role="menuitem" onClick={() => { show(null); launch(chosenApp); }}>{chosenApp.state === 'stopped' && chosenApp.canStart ? 'Start and open' : 'Open'}</button>
+                  {chosenApp.state === 'stopped' && chosenApp.canStart && <button type="button" role="menuitem" onClick={() => { show(null); void start(chosenApp, false); }}>Start</button>}
+                  {chosenApp.state === 'running' && chosenApp.canStop && <button type="button" role="menuitem" onClick={() => { show(null); void control(chosenApp.id, 'stop'); }}>Stop</button>}
+                  {!view.admin && view.canLogin && <button type="button" role="menuitem" onClick={() => { show(null); setSignIn('To start and stop apps on this computer.'); }}>Sign in…</button>}
+                </>}
+              </div>
+              <section data-part="control" data-panel className="control" role="dialog" aria-label="Control centre" inert={open !== 'control'}>
+                <div className="rows">
+                  {open === 'control' && <div className="told">{notices}</div>}
+                  {apps.map((a) => {
+                    const up = a.state === 'running' || a.state === 'starting';
+                    return <div key={a.id} className="row" data-app={a.id}><Icon app={a} /><span className="words"><b dir="auto">{a.name}</b><small>{STATES[a.state]}</small></span>{view.admin && <Switch on={up} label={a.name} busy={a.state === 'starting' || a.state === 'stopping'} disabled={up ? !a.canStop : !a.canStart} onChange={() => void (a.state === 'running' ? control(a.id, 'stop') : start(a, false))} />}{a.error && <Failure>{a.error}</Failure>}</div>;
+                  })}
+                  {!apps.length && <p>{NO_APPS}</p>}
+                </div>
+                {!view.canLogin && !view.admin && <p>To start and stop apps from here, set a password on the computer: <code>homeport password</code></p>}
+                <footer>
+                  <button type="button" className="quiet" onClick={() => show('settings')}>Settings</button>
+                  {view.admin ? <button type="button" className="quiet" onClick={() => void send('/api/logout').then(refresh, refresh)}>Sign out</button> : view.canLogin && <button type="button" className="main" onClick={() => setSignIn('To start and stop apps on this computer.')}>Sign in</button>}
+                </footer>
+              </section>
+              <SettingsPanel open={open === 'settings'} onClose={() => show(null)} />
+            </>
+          )}
+        </>
+      )}
+      <div className="notes" data-still>
+        {open !== 'control' && notices}
+        {view && !view.apps.length && !away && !open && <p>{NO_APPS}</p>}
+      </div>
+      <SignIn open={signIn !== null} about={signIn ?? ''} onClose={() => setSignIn(null)} onDone={refresh} />
+      <div ref={splash} className="splash" hidden aria-hidden="true" />
+    </div>
+  );
+}
+
+/** What stands at the address of an app that does not answer. It opens by itself once the app is there. */
+function AwayCard({ app, view, onStart, onSignIn }: { app: AppView | undefined; view: View; onStart: () => void; onSignIn: () => void }) {
+  const wasAway = useRef(false);
+  const state = view.apps.find((a) => a.id === app?.id)?.state;
+  useEffect(() => {
+    if (state && state !== 'running') wasAway.current = true;
+    else if (state && wasAway.current) location.reload();
+  }, [state]);
+  let inside: ReactNode;
+  if (!app) inside = <><h1>There is no app here</h1><p>The address may be misspelled, or the app was taken out of the config.</p><a className="main" href="/">Back to {view.name}</a></>;
+  else {
+    const up = state === 'running'; const starting = app.state === 'starting'; const signIn = !view.admin && view.canLogin && !up;
+    inside = (
+      <>
+        <span className={starting ? 'hopping' : undefined}><Icon app={app} /></span>
+        <h1><bdi>{app.name}</bdi> {starting ? 'is starting' : up ? 'did not answer' : "isn't running"}</h1>
+        <p>{starting ? 'It opens here as soon as it is ready.' : up ? 'It runs, but this page could not be loaded.' : view.admin ? (app.canStart ? 'Start it, and it opens here.' : 'Start it on the computer. The config does not say how to do that from here.') : signIn ? 'Start it on the computer, or sign in to start it from here.' : 'Start it on the computer. This page opens it as soon as it is there.'}</p>
+        {up ? <button type="button" className="main" onClick={() => location.reload()}>Try again</button> : app.state === 'stopped' && app.canStart && <button type="button" className="main" onClick={onStart}>Start</button>}
+        {signIn && <button type="button" className="main" onClick={onSignIn}>Sign in</button>}
+        {app.error && <Failure>{app.error}</Failure>}
+      </>
+    );
+  }
+  return <main data-part="card" data-panel className="card">{inside}</main>;
+}
+
+if (import.meta.env.PROD) navigator.serviceWorker?.register('/sw.js').catch(() => {});
+createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0616" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>%NAME%</title>
+    <style>
+      body { margin: 0; min-height: 100dvh; display: grid; place-content: center; justify-items: center; text-align: center; gap: 1rem; padding: 2rem 2rem 30vh; box-sizing: border-box; font: 1.0625rem/1.45 system-ui, sans-serif; color: #fbeff0; background: linear-gradient(#0b0616, #1f1033 38%, #43264f 72%) fixed #0c0617; }
+      svg { position: fixed; z-index: -1; inset: auto 0 0; width: 100%; height: 34vh; }
+      h1 { margin: 0; font-size: 1.75rem; line-height: 1.15; text-wrap: balance; } p { margin: 0; max-width: 27rem; text-wrap: balance; }
+      a { display: inline-block; padding: 0.7rem 1.4rem; border-radius: 1.5rem; background: #ffc99b; color: #2d1738; font-weight: 600; text-decoration: none; margin-top: 0.5rem; }
+    </style>
+  </head>
+  <body>
+    <svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"><path d="M0 8C18 0 34 4 52 8S84 12 100 3V34H0Z" fill="#35204a"/><path d="M0 18C22 8 44 14 62 18S88 18 100 14V34H0Z" fill="#20112f"/><path d="M0 27C26 20 50 29 100 22V34H0Z" fill="#0c0617"/></svg>
+    <h1>%NAME% can't be reached</h1>
+    <p>The computer may be asleep or offline, Tailscale may be off on this device, or Homeport is stopped.</p>
+    <a href="/">Try again</a>
+  </body>
+</html>

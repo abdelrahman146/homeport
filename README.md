@@ -1,0 +1,138 @@
+<div align="center">
+
+<img src="docs/images/logo.png" width="104" alt="" />
+
+# Homeport
+
+**A home screen for the apps that run on your Mac, on all your devices.**
+
+[Install](#install) · [Add an app](#add-an-app) · [Make it yours](#make-it-yours) · [Commands](#commands) · [How it is built](docs/ARCHITECTURE.md)
+
+<img src="docs/images/desktop.jpg" alt="The Homeport dashboard at dusk: a large clock over dunes, and a glass dock with five apps" />
+
+</div>
+
+You run things on your computer: a notes app, a photo library, the tool you built last weekend. Each has its own port, and none of them is on your phone.
+
+Homeport puts them all behind one address. A dashboard shows them, nginx gives each one a path of its own, and [Tailscale](https://tailscale.com) makes that address reachable from your own devices without opening it to the internet.
+
+```
+your phone → Tailscale (https) → nginx ─┬─ /              the dashboard
+                                        ├─ /apps/notes/   an app on port 5000
+                                        └─ /apps/photos/  an app on port 6000
+```
+
+- **One file to configure.** Add an app to `config.yaml` and save. It is there.
+- **Start and stop apps from anywhere.** From the dashboard with a password, or from the terminal.
+- **Feels like an operating system.** A glass dock, gestures, a control centre, and seven moving backgrounds whose light follows your day.
+- **Works on a phone.** Add it to the home screen, and it opens like an app.
+- **Yours to name.** Your own name, your own logo.
+- **No cloud, no account, no tracking.** Homeport listens only on your computer.
+
+> [!NOTE]
+> Homeport is young and runs on macOS only. There is no release to download yet, so you install it from the source.
+
+<div align="center">
+<img src="docs/images/phone.webp" width="760" alt="Homeport on a phone: the home screen, all apps, and the control centre with a switch for each app" />
+</div>
+
+## Install
+
+You need macOS and [Node.js](https://nodejs.org) 22.13 or newer. nginx and Tailscale are needed too; the setup helps you get them.
+
+```bash
+git clone https://github.com/abdelrahman146/homeport.git
+cd homeport
+npm run setup
+homeport setup
+```
+
+`npm run setup` builds Homeport and installs it into `~/homeport/app`. `homeport setup` then goes through the rest with you: nginx, Tailscale, the name of your dashboard and an admin password. At the end it tells you your address.
+
+From then on Homeport starts when you log in. Your apps do not: you start them yourself.
+
+To update, run `git pull` and `npm run setup` again.
+
+## Add an app
+
+Everything is in `~/homeport/config.yaml`. Changes count as soon as you save.
+
+```yaml
+name: Homeport
+logo: icons/logo.svg              # optional, see below
+port: 4700
+tailscale: true
+admin:
+  username: me
+  password: scrypt$...            # written by: homeport password
+apps:
+  notes:                          # its address: /apps/notes/
+    name: Notes
+    description: What I want to remember
+    icon: icons/notes.svg         # a file in ~/homeport
+    port: 5000                    # where it listens on 127.0.0.1
+    health: /                     # answers when the app is up
+    start: notes start            # optional
+    stop: notes stop              # optional; without it, what "start" began is ended
+```
+
+Only `name` and `port` are needed for an app. If there is a mistake in the file, Homeport goes on with the last good version and tells you the line, in `homeport status` and to the admin on the dashboard.
+
+`hosts` lists more names this computer may be reached by. Those from Tailscale are known already. Rules of your own for nginx go into `~/homeport/nginx/extra/*.conf`.
+
+### What an app has to do
+
+An app lives under a path, so it must not assume that it owns the whole address:
+
+- **Links.** `/style.css` belongs to the dashboard. Homeport takes `/apps/notes` off before it passes a request on, and names it in the header `X-Forwarded-Prefix`. The easiest way is to write it into a `<base href="/apps/notes/">` tag and keep every link relative.
+- **Storage.** All apps share one address, and with it the browser's `localStorage`, caches and cookies. Put the name of the app into the names you use there.
+
+## Make it yours
+
+<img src="docs/images/settings.jpg" alt="The settings beside the desktop, with a choice of seven backgrounds, over an aurora at night" />
+
+The settings hold the background and its light, the theme, an accent colour, eight fonts, the clock, the dock and motion. They are saved on each device, so your phone and your laptop can look different.
+
+**Your own logo.** Put a picture into `~/homeport` and name it with `logo:`. It can be an SVG, PNG, JPEG or WebP; an SVG or at least 512 × 512 pixels looks best. It becomes the icon in the browser and on the home screen, and stands with the name of your dashboard on the picture that a chat shows for a link. A finished square tile is used as it is, and a sign on a transparent ground gets a tile to stand on.
+
+- A phone keeps the icon it had when the dashboard was added to the home screen. Remove it and add it again to see the new one.
+- The picture for a link only shows up where your own device makes the preview. Services that make it on their own servers cannot reach an address in your tailnet.
+
+## Who can see what
+
+- Homeport only listens on `127.0.0.1`, so other devices get in through Tailscale alone. Let your apps listen there too, and not on `0.0.0.0`.
+- Everybody who can reach that address in your tailnet can see the dashboard and open the apps. Starting and stopping them needs the admin password. If an app has to be private, it needs a sign-in of its own.
+- Only add apps you trust. They share one address, so the code of an app could use your admin sign-in while you are signed in.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `homeport setup` | Gets everything ready, one step at a time |
+| `homeport start`, `stop`, `restart` | Controls Homeport itself. Your apps are left alone. |
+| `homeport status` | Shows Homeport, its address and your apps |
+| `homeport open` | Opens the dashboard |
+| `homeport connect` | Sends your Tailscale address to Homeport. Asks before it replaces something. |
+| `homeport password` | Sets who may start and stop apps on the dashboard |
+| `homeport app list`, `app start <app>`, `app stop <app>` | Controls your apps, without signing in |
+| `homeport logs`, `doctor` | Shows today's log, checks that everything is there |
+| `homeport uninstall` | Removes Homeport and keeps your config |
+
+After upgrading Node.js with a version manager such as nvm, run `homeport restart` in a new terminal, so that apps are started with the new one.
+
+## Development
+
+```bash
+npm install
+npm run dev
+```
+
+This runs Homeport on port 4710 with its own home in `~/.homeport-dev`, and the dashboard with hot reload on http://127.0.0.1:4712. An installed Homeport is not touched.
+
+`npm test` runs the tests, which need nginx, and `npm run typecheck` checks the types. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how it is built, and how to add a background or a font.
+
+Ideas and bug reports are welcome as [issues](https://github.com/abdelrahman146/homeport/issues).
+
+## License
+
+[MIT](LICENSE). The font Urbanist in `assets/fonts` has a license of its own, the [SIL Open Font License](assets/fonts/LICENSE).
