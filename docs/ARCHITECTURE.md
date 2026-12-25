@@ -8,6 +8,8 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | nginx: writing its config, running and restarting it | `src/server/nginx.ts` |
 | Apps: whether they answer, starting and stopping | `src/server/apps.ts` |
 | Who may do what: names, sign-in | `src/server/access.ts` |
+| Terminal: who may in, and the process that holds the shells | `src/server/terminal.ts`, `src/server/terminal-host.ts` |
+| Terminal: its window | `src/web/Terminal.tsx` |
 | Dashboard and its API | `src/server/app.ts`, `src/web` |
 | Icons and the picture for links, drawn from the logo | `src/server/logo.ts`, `src/server/draw.ts`, `assets` |
 | The desktop: where everything is, gestures, motion | `src/web/desktop.ts`, `src/web/motion.ts` |
@@ -45,6 +47,15 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 * The password is stored as a scrypt hash. The session is a signed cookie for 30 days, limited to `/api`, so it is not sent to the apps. A new password ends every session.
 * The browser sends only the id of an app. Commands come from the config alone.
 * After four wrong passwords each try has to wait, up to a minute.
+
+## The terminal
+
+* The page opens one WebSocket, `/api/terminal`. `terminal.ts` checks it and passes it on, unread, to `terminal-host.ts`, a process of its own behind a socket file only the user can open. So shells outlive a restart or an update of Homeport. It ends by itself when there are no shells and no pages, or when the terminal is turned off.
+* Let in is a page of this address (the `Origin` has to be there and match) whose cookie is that of the admin. A new password shuts out open pages at once.
+* The host keeps the screen of every shell. A page that arrives gets it as it is now, then what follows. A page that falls behind is skipped, and gets the screen again once it has caught up.
+* All devices see the same shells. The one used last decides the size.
+* The host answers programs that ask about the terminal, and the pages keep silent, so that there is one answer.
+* `src/shared/terminal.ts` is what both sides say. When it changes, raise the number in the name of the socket file.
 
 ## Room for more
 

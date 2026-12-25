@@ -14,5 +14,7 @@ export interface View {
   canLogin: boolean;
   /** Only for the admin: a mistake in the config that keeps the latest changes from being used. */
   problem: string | null;
+  /** The command line of this computer: `locked` until the admin signs in, and null when the config does not turn it on. */
+  terminal: 'open' | 'locked' | null;
   apps: AppView[];
 }

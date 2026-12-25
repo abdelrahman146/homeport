@@ -23,6 +23,8 @@ const configSchema = z.strictObject({
   /** Other names this computer is reached by. Those from Tailscale are added by themselves. */
   hosts: z.array(z.string().toLowerCase().regex(/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/, 'Write only the name, such as studio.example.net.')).default([]),
   admin: z.strictObject({ username: z.string().trim().min(1), password: z.string().startsWith('scrypt$', 'Set the password with: homeport password').optional() }).optional(),
+  /** A command line on the dashboard, with everything the user of this computer may do. */
+  terminal: z.boolean().default(false),
   apps: z.record(z.string(), appSchema).nullish().transform((apps) => apps ?? {}),
 }).superRefine((c, ctx) => {
   for (const [id, app] of Object.entries(c.apps)) {

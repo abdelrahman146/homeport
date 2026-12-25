@@ -9,6 +9,7 @@ import { drawnFor, logoProblem } from './logo.ts';
 import { Gateway, dashboardPort, render } from './nginx.ts';
 import { PACKAGE_ROOT, ensureHome, paths, writeFileAtomic } from './paths.ts';
 import { namesOf, readTailnet } from './tailscale.ts';
+import { serveTerminal } from './terminal.ts';
 
 process.on('uncaughtException', (error) => { log.error('uncaught', { error }); });
 process.on('unhandledRejection', (error) => { log.error('unhandled', { error }); });
@@ -37,6 +38,7 @@ const refresh = () => (queue = queue.then(async () => {
   const read = readConfig();
   let found = 'problem' in read ? read.problem : null;
   if ('config' in read) config = { ...read.config, port };
+  terminal.check();
   let wrong = await gateway.apply(render(config, hosts()));
   if (wrong?.includes(`${path.sep}extra${path.sep}`)) {
     // A mistake in the user's own rules must not take everything else down.
@@ -64,6 +66,7 @@ async function learnNames() {
 
 const app = createApp({ version, config: () => config, problem: () => problem ?? gateway.problem ?? logoProblem(config), hosts });
 const server = createAdaptorServer({ fetch: app.fetch }) as Server;
+const terminal = serveTerminal(server, () => config, hosts);
 try {
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(dashboardPort(config), '127.0.0.1', resolve); });
 } catch (error) {
@@ -75,7 +78,7 @@ await refresh();
 writeFileAtomic(paths.state, JSON.stringify({ pid: process.pid, port, version }));
 log.info('started', { port, version, pid: process.pid });
 void learnNames();
-setInterval(() => void learnNames(), 60_000);
+setInterval(() => { void learnNames(); terminal.check(); }, 60_000);
 
 // Editors save by replacing the file, so the folder is watched and not the file itself.
 let soon: ReturnType<typeof setTimeout>;
@@ -89,6 +92,7 @@ async function stop() {
   stopping = true;
   server.close();
   server.closeAllConnections();
+  terminal.close();
   await gateway.stop();
   fs.rmSync(paths.state, { force: true });
   log.info('stopped');

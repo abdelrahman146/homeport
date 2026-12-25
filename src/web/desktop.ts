@@ -4,7 +4,7 @@ import { type Light, lightAt } from './scene.ts';
 import { HOURS, type Settings } from './settings.ts';
 import { WALLPAPERS } from './wallpapers.ts';
 
-export type Open = 'control' | 'apps' | 'settings' | 'menu' | null;
+export type Open = 'control' | 'apps' | 'settings' | 'terminal' | 'menu' | null;
 export interface Model { open: Open; /** Whose menu is open. */ menuOf: string | null; settings: Settings; /** Dock items that hop because their app is starting. */ starting: Set<string>; /** The page of an app that does not answer. */ away: boolean; /** An app is about to fill the screen. */ leaving: boolean }
 export interface Calls { open(what: Open, menuOf?: string): void; choose(id: string): void }
 
@@ -26,7 +26,7 @@ export class Desktop {
   private parts = new Map<string, HTMLElement>();
   private items: Item[] = []; private known = new Map<string, Item>();
   private W = 0; private H = 0; private safe = { top: 0, bottom: 0 }; private base = 57; private dockWidth = 0;
-  private light: Light; private hour: number; private painted = -Infinity; private wallpaper: string;
+  private light: Light; private hour: number; private painted = -Infinity; private wallpaper: string; private windowAt = '';
   private began = performance.now(); private last = this.began; private drawn = 0; private handle = 0; private stale = true;
   private pointer = { x: 0, y: 0 }; private tilt = { x: 0, y: 0 }; private tilting = false;
   private over: number | null = null; private tipOf: Item | null = null; private tipTop = 0; private tipText = ''; private menuItem: Item | null = null;
@@ -34,7 +34,7 @@ export class Desktop {
   private swallow = 0; private stop = new AbortController();
   private s = {
     camX: new Spring(0, 26, 10), camY: new Spring(0, 26, 10), dark: new Spring(0, 40, 13), swell: new Spring(0, 260, 30), tip: new Spring(0, 420, 32), tipX: new Spring(0, 520, 40), tipW: new Spring(80, 520, 40),
-    menu: new Spring(0, 380, 28), control: new Spring(0, 260, 25), apps: new Spring(0, 210, 27), settings: new Spring(0, 200, 25), leave: new Spring(0, 160, 24), size: new Spring(57, 260, 28),
+    menu: new Spring(0, 380, 28), control: new Spring(0, 260, 25), apps: new Spring(0, 210, 27), settings: new Spring(0, 200, 25), terminal: new Spring(0, 230, 27), leave: new Spring(0, 160, 24), size: new Spring(57, 260, 28),
   };
 
   constructor(root: HTMLElement, canvas: HTMLCanvasElement, model: Model, calls: Calls) {
@@ -64,7 +64,7 @@ export class Desktop {
     });
     if (this.tipOf && !this.items.includes(this.tipOf)) this.tipOf = null;
     this.scrollable();
-    this.s.control.to = model.open === 'control' ? 1 : 0; this.s.apps.to = model.open === 'apps' ? 1 : 0; this.s.settings.to = model.open === 'settings' || model.away ? 1 : 0; this.s.menu.to = model.open === 'menu' ? 1 : 0; this.s.leave.to = model.leaving ? 1 : 0;
+    this.s.control.to = model.open === 'control' ? 1 : 0; this.s.apps.to = model.open === 'apps' ? 1 : 0; this.s.settings.to = model.open === 'settings' || model.away ? 1 : 0; this.s.terminal.to = model.open === 'terminal' && this.parts.has('terminal') ? 1 : 0; this.s.menu.to = model.open === 'menu' ? 1 : 0; this.s.leave.to = model.leaving ? 1 : 0;
     if (model.open === 'menu') { this.menuItem = this.items.find((i) => i.id === model.menuOf) ?? null; this.tipOf = null; this.s.swell.to = 0; }
     this.s.size.to = ICON[model.settings.dock]!;
     this.painted = -Infinity;
@@ -106,18 +106,20 @@ export class Desktop {
     on('resize', this.measure);
     on('pointermove', (e) => this.move(e)); on('pointerdown', (e) => this.down(e)); on('pointerup', (e) => this.up(e)); on('pointercancel', (e) => this.up(e));
     on('click', (e) => { if (performance.now() < this.swallow && (e.target as Element).closest?.('[data-dock]')) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
-    on('contextmenu', (e) => { if (!this.inDock(e.clientX, e.clientY) || this.model.open === 'settings' && this.W < WIDE) return; const item = this.at(e.clientX); e.preventDefault(); if (item && !item.id.startsWith('@')) this.calls.open('menu', item.id); });
+    on('contextmenu', (e) => { if (!this.inDock(e.clientX, e.clientY) || this.onWindow(e) || this.model.open === 'settings' && this.W < WIDE) return; const item = this.at(e.clientX); e.preventDefault(); if (item && !item.id.startsWith('@')) this.calls.open('menu', item.id); });
     document.documentElement.addEventListener('mouseleave', () => { this.leaveDock(); this.pointer = { x: 0, y: 0 }; }, { signal: this.stop.signal });
     this.root.addEventListener('focusin', (e) => { const el = (e.target as Element).closest<HTMLElement>('[data-dock]'); this.tipOf = el?.matches(':focus-visible') ? (this.items.find((i) => i.el === el) ?? null) : null; }, { signal: this.stop.signal });
     this.root.addEventListener('focusout', () => { this.tipOf = null; }, { signal: this.stop.signal });
     if (matchMedia('(hover: none)').matches && !('requestPermission' in (window.DeviceOrientationEvent ?? {}))) this.followTilt();
   }
+  /** The window of the terminal reaches down to the dock. */
+  private onWindow = (e: MouseEvent) => this.model.open === 'terminal' && !!(e.target as Element).closest?.('[data-part="terminal"]');
   private leaveDock() { this.s.swell.to = 0; this.tipOf = null; }
   private move(e: PointerEvent) {
     const { W, H, touch: t, model } = this;
     this.pointer = { x: clamp((e.clientX / W - 0.5) * 2, -1, 1), y: clamp((e.clientY / H - 0.5) * 2, -1, 1) };
     if (e.pointerType === 'mouse' || t?.dock) {
-      if (this.inDock(e.clientX, e.clientY) && model.open !== 'menu' && !(model.open === 'settings' && W < WIDE)) { this.s.swell.to = 1; this.over = e.clientX; this.tipOf = this.at(e.clientX); } else this.leaveDock();
+      if (this.inDock(e.clientX, e.clientY) && model.open !== 'menu' && !this.onWindow(e) && !(model.open === 'settings' && W < WIDE)) { this.s.swell.to = 1; this.over = e.clientX; this.tipOf = this.at(e.clientX); } else this.leaveDock();
     }
     if (!t) return;
     const [dx, dy] = [e.clientX - t.x, e.clientY - t.y];
@@ -136,7 +138,7 @@ export class Desktop {
     if (this.model.settings.tilt) this.askTilt();
     if (e.button || !e.isPrimary || this.model.leaving || on.closest('dialog, [data-still]')) return;
     const dock = this.inDock(e.clientX, e.clientY) && !on.closest('[data-panel]');
-    if (this.model.open && this.model.open !== 'apps' && !on.closest('[data-panel], [data-part="toggle"]') && !(dock && this.model.open === 'settings')) { this.calls.open(null); this.swallow = performance.now() + 500; return; }
+    if (this.model.open && this.model.open !== 'apps' && this.model.open !== 'terminal' && !on.closest('[data-panel], [data-part="toggle"]') && !(dock && this.model.open === 'settings')) { this.calls.open(null); this.swallow = performance.now() + 500; return; }
     if (on.closest('[data-panel]') && this.model.open !== 'apps') return;
     const finger = e.pointerType !== 'mouse';
     this.touch = { x: e.clientX, y: e.clientY, lastY: e.clientY, at: e.timeStamp, speed: 0, dock, finger, moved: false, drag: null, hold: undefined };
@@ -206,7 +208,7 @@ export class Desktop {
     if (this.items.length) {
       const gap = gapFor(W); const n = this.items.length; const room = W >= WIDE ? W - 434 * aside : W;
       const base = (this.base = Math.max(30, Math.min(phone ? Math.min(62, s.size.x + 4) : s.size.x, (room - 40 - 2 * PAD - gap * (n - 1)) / n)));
-      const away = W < WIDE ? aside * (base + 60) : 0;
+      const away = Math.max(W < WIDE ? aside : 0, phone ? clamp(s.terminal.x, 0, 1) : 0) * (base + 60);
       let at = middle - (n * base + (n - 1) * gap) / 2; const reach = base * 2.7; const most = settings.swell ? (phone ? 0.42 : 0.6) : 0;
       for (const item of this.items) { const q = this.over === null ? 9 : Math.abs(this.over - at - base / 2) / reach; at += base + gap; item.swell.to = 1 + most * s.swell.to * (q < 1 ? Math.cos((q * Math.PI) / 2) ** 2 : 0); item.swell.step(dt); item.press.step(dt); }
       const width = (this.dockWidth = this.items.reduce((sum, i) => sum + base * i.swell.x, 0) + gap * (n - 1)); let x = middle - width / 2; const bottom = H - Math.max(phone ? 20 : 12, this.safe.bottom) - PAD - 5;
@@ -219,7 +221,7 @@ export class Desktop {
       });
       panes[0] = { x: middle - width / 2 - PAD, y: bottom - base - PAD + this.items[0]!.rise.x + away, w: width + 2 * PAD, h: base + 2 * PAD + 5, round: Math.min(30, base * 0.24 + PAD + 3), tint: lerp(0.13, 0.22, s.dark.x) + 0.12 * against * s.dark.x };
 
-      const tip = this.parts.get('tip'); const shown = this.tipOf && !this.touch?.drag && model.open !== 'apps' ? this.tipOf : null;
+      const tip = this.parts.get('tip'); const shown = this.tipOf && !this.touch?.drag && model.open !== 'apps' && model.open !== 'terminal' ? this.tipOf : null;
       s.tip.to = shown ? 1 : 0;
       if (tip) {
         if (shown) { const name = shown.el.dataset.name ?? ''; if (name !== this.tipText) { this.tipText = tip.textContent = name; s.tipW.to = tip.offsetWidth; } if (s.tip.x < 0.05) { s.tipX.jump(shown.x); s.tipW.jump(tip.offsetWidth); } s.tipX.to = shown.x; this.tipTop = shown.top; }
@@ -248,6 +250,19 @@ export class Desktop {
       const k = clamp(s.settings.x, 0, 1.08); const wide = W >= WIDE; const w = sheet.offsetWidth, h = sheet.offsetHeight; const [x, y] = wide ? [W - w - 12 + (1 - k) * (w + 40), 50 + this.safe.top] : [(W - w) / 2, H - h - 8 + (1 - k) * (h + 40)];
       if (k > 0.005) panes[4] = { x, y, w, h, round: 34, tint: tint(0.6) };
       put(sheet, `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`, k > 0.01 ? 1 : 0);
+    }
+    const terminal = this.parts.get('terminal');
+    if (terminal) {
+      // It grows out of its icon in the dock, and goes back there.
+      const k = clamp(s.terminal.x, 0, 1.03); const [x, y, w, h] = [terminal.offsetLeft, terminal.offsetTop, terminal.offsetWidth, terminal.offsetHeight];
+      const icon = this.items.find((i) => i.id === '@terminal'); const [fx, fy] = [icon?.x ?? middle, icon ? icon.top + this.base / 2 : H];
+      const size = lerp(0.08, 1, k); const [mx, my] = [lerp(fx, x + w / 2, k), lerp(fy, y + h / 2, k)];
+      const resting = !s.terminal.moving && k > 0.99;
+      put(terminal, resting ? 'none' : `translate3d(${(mx - x - w / 2).toFixed(1)}px,${(my - y - h / 2).toFixed(1)}px,0) scale(${size.toFixed(4)})`, clamp(k * 3 - 0.3, 0, 1));
+      if (k > 0.02 && !phone && s.terminal.x > s.settings.x) panes[4] = { x: mx - (w * size) / 2, y: my - (h * size) / 2, w: w * size, h: h * size, round: 24 * size, tint: 0.3 * clamp(k * 3, 0, 1) };
+      const now4 = `${x} ${y} ${w} ${h}`;
+      if (k > 0.02 && now4 !== this.windowAt) { this.windowAt = now4; this.stale = true; }
+      covered = Math.max(covered, clamp(k * 1.4, 0, 1));
     }
     const card = this.parts.get('card');
     if (card) {

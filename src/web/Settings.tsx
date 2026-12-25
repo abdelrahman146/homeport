@@ -45,7 +45,7 @@ function useThumbnails(light: string, visible: boolean) {
   return box;
 }
 
-export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SettingsPanel({ open, terminal, onClose }: { open: boolean; terminal: boolean; onClose: () => void }) {
   const s = useSettings();
   const pictures = useThumbnails(s.light, open);
   const canTilt = matchMedia('(hover: none)').matches && 'DeviceOrientationEvent' in window && 'requestPermission' in window.DeviceOrientationEvent;
@@ -75,6 +75,7 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
           <Row name="Motion" about="The background moves, and things glide into place."><Switch on={s.motion} label="Motion" onChange={() => change({ motion: !s.motion })} /></Row>
           {canTilt && s.motion && <Row name="Depth when you tilt the phone" about="Your phone asks for permission."><Switch on={s.tilt} label="Depth when you tilt the phone" onChange={() => change({ tilt: !s.tilt })} /></Row>}
         </Group>
+        {terminal && <Group title="Terminal"><Pick of="mono" label="Size of the text in the terminal" value={s.mono} options={[{ id: 'small', look: 'Small' }, { id: 'medium', look: 'Medium' }, { id: 'large', look: 'Large' }]} /></Group>}
         <footer><p>These settings are saved on this device only.</p><button type="button" className="quiet" onClick={reset}>Reset all</button></footer>
       </div>
     </section>

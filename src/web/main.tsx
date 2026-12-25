@@ -48,6 +48,8 @@ const Icon = ({ app }: { app: AppView }) => <span className="icon" aria-hidden="
 const Gear = () => <span className="icon system" aria-hidden="true"><svg viewBox="0 0 100 100"><path fill="currentColor" fillRule="evenodd" d="M44 17h12l2.4 9.3 6.8 2.8 8.3-4.9 8.4 8.4-4.9 8.3 2.8 6.8L89 50v0l-9.2 6.3-2.8 6.8 4.9 8.3-8.4 8.4-8.3-4.9-6.8 2.8L56 83H44l-2.4-9.3-6.8-2.8-8.3 4.9-8.4-8.4 4.9-8.3-2.8-6.8L11 50l9.2-6.3 2.8-6.8-4.9-8.3 8.4-8.4 8.3 4.9 6.8-2.8zM50 36a14 14 0 1 0 0 28 14 14 0 0 0 0-28z" /></svg></span>;
 const Grid = () => <span className="icon system" aria-hidden="true"><svg viewBox="0 0 100 100" fill="currentColor">{[26, 50, 74].flatMap((y) => [26, 50, 74].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="7.5" />))}</svg></span>;
 
+const Prompt = () => <span className="icon system dark" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round"><path stroke="var(--accent)" d="M20 30l22 20-22 20" /><path stroke="currentColor" d="M54 72h27" /></svg></span>;
+
 /** Tells the time in the way that was chosen: like the device, or always with 24 or 12 hours. */
 function Clock() {
   const { clock } = useSettings();
@@ -69,6 +71,7 @@ function Clock() {
   );
 }
 
+const FOR_TERMINAL = 'The terminal can do everything on this computer that you can. It is only for the admin.';
 const Failure = ({ children }: { children: string }) => <pre role="alert" className="failure" dir="auto">{children}</pre>;
 
 function SignIn({ open, about, onClose, onDone }: { open: boolean; about: string; onClose: () => void; onDone: () => Promise<void> }) {
@@ -134,18 +137,21 @@ function colorOf(img: HTMLImageElement | null) {
 
 const useWidth = () => { const [w, set] = useState(innerWidth); useEffect(() => { const on = () => set(innerWidth); addEventListener('resize', on); return () => removeEventListener('resize', on); }, []); return w; };
 
-/** What is open. The settings have an address of their own, so the back button of a phone closes them. */
+/** What has an address of its own, so that the back button of a phone closes it. */
+const placeOf = (what: Open) => (what === 'settings' || what === 'terminal' ? what : null);
+const placeNow = () => (location.pathname.startsWith('/apps/') ? null : placeOf(location.hash.slice(1) as Open));
 function useOpen() {
-  const [open, setOpen] = useState<{ what: Open; menuOf: string | null }>(() => ({ what: location.hash === '#settings' && !location.pathname.startsWith('/apps/') ? 'settings' : null, menuOf: null }));
+  const [open, setOpen] = useState<{ what: Open; menuOf: string | null }>(() => ({ what: placeNow(), menuOf: null }));
   useEffect(() => {
-    const back = () => setOpen((o) => (location.hash === '#settings' ? { what: 'settings', menuOf: null } : o.what === 'settings' ? { what: null, menuOf: null } : o));
+    const back = () => setOpen((o) => { const what = placeNow(); return what ? { what, menuOf: null } : placeOf(o.what) ? { what: null, menuOf: null } : o; });
     addEventListener('popstate', back);
     return () => removeEventListener('popstate', back);
   }, []);
   const show = useCallback((what: Open, menuOf: string | null = null) => {
-    const there = location.hash === '#settings';
-    if (what === 'settings' && !there) history.pushState({ own: true }, '', '#settings');
-    if (what !== 'settings' && there) { if ((history.state as { own?: boolean } | null)?.own) history.back(); else history.replaceState(null, '', location.pathname); }
+    const [there, next] = [placeNow(), placeOf(what)];
+    if (next && !there) history.pushState({ own: true }, '', `#${next}`);
+    else if (next && next !== there) history.replaceState(history.state, '', `#${next}`);
+    if (!next && there) { if ((history.state as { own?: boolean } | null)?.own) history.back(); else history.replaceState(null, '', location.pathname); }
     setOpen({ what, menuOf });
   }, []);
   return { ...open, show };
@@ -160,6 +166,7 @@ function App() {
   const [leaving, setLeaving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const width = useWidth();
+  const [Terminal, setTerminal] = useState<typeof import('./Terminal.tsx').Terminal | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const splash = useRef<HTMLDivElement>(null);
@@ -167,15 +174,22 @@ function App() {
   const away = /^\/apps\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
 
   useEffect(() => { if (!note) return; const timer = setTimeout(() => setNote(null), 6000); return () => clearTimeout(timer); }, [note]);
-  useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && open) show(null); }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, [open, show]);
+  useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && open && open !== 'terminal') show(null); }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, [open, show]);
   // The keyboard goes into what was opened, and back to where it was afterwards.
   const cameFrom = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!open) { if (document.activeElement === document.body) cameFrom.current?.focus({ preventScroll: true }); cameFrom.current = null; return; }
     if (document.activeElement !== document.body) cameFrom.current ??= document.activeElement as HTMLElement;
+    if (open === 'terminal') return; // it takes the keyboard itself
     const timer = setTimeout(() => root.current?.querySelector<HTMLElement>(`[data-part="${open}"] :is(h2, a, button:enabled)`)?.focus({ preventScroll: true }), 280);
     return () => clearTimeout(timer);
   }, [open]);
+  const terminal = view?.terminal ?? null;
+  useEffect(() => { if (terminal === 'open' && !away) void import('./Terminal.tsx').then((m) => setTerminal(() => m.Terminal), () => {}); }, [terminal, away]);
+  const canLogin = view?.canLogin ?? false;
+  const askForTerminal = useCallback(() => { if (canLogin) setSignIn(FOR_TERMINAL); else setNote('The terminal is only for the admin. Set a password on the computer first: homeport password'); }, [canLogin]);
+  // Signed out meanwhile, or the address was opened directly.
+  useEffect(() => { if (view && open === 'terminal' && terminal !== 'open') { show(null); if (terminal === 'locked') askForTerminal(); } }, [view, open, terminal, show, askForTerminal]);
   // Coming back with the back button can show this page exactly as it was left.
   useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) { setLeaving(false); splash.current!.hidden = true; void refresh(); } }; addEventListener('pageshow', back); return () => removeEventListener('pageshow', back); }, [refresh]);
 
@@ -206,6 +220,7 @@ function App() {
   const choose = (id: string) => {
     if (id === '@apps') show(open === 'apps' ? null : 'apps');
     else if (id === '@settings') show(open === 'settings' ? null : 'settings');
+    else if (id === '@terminal') { if (terminal === 'locked') askForTerminal(); else show(open === 'terminal' ? null : 'terminal'); }
     else { const app = apps.find((a) => a.id === id); if (app) launch(app); }
   };
 
@@ -230,8 +245,9 @@ function App() {
 
   const link = (app: AppView) => ({ href: `/apps/${app.id}/`, draggable: false, 'data-app': app.id, onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); launch(app); } });
   const slots = dockRoom(width);
-  const docked = apps.slice(0, Math.max(1, slots - 1));
-  const gearFits = docked.length + 2 <= slots;
+  const own = terminal ? 1 : 0;
+  const docked = apps.slice(0, Math.max(1, slots - 1 - own));
+  const gearFits = docked.length + own + 2 <= slots;
   const chosenApp = apps.find((a) => a.id === menuOf);
   const awayApp = apps.find((a) => a.id === away);
   const name = view?.name ?? '';
@@ -257,10 +273,13 @@ function App() {
               <Clock />
               <nav data-part="apps" data-panel className="apps" aria-label="All apps" inert={open !== 'apps'}>
                 {apps.map((a) => <a key={a.id} data-tile {...link(a)}><Icon app={a} /><b dir="auto">{a.name}</b><small>{a.state === 'running' ? '\u00a0' : STATES[a.state]}</small></a>)}
+                {terminal && <button type="button" data-tile onClick={() => choose('@terminal')}><Prompt /><b>Terminal</b><small>{'\u00a0'}</small></button>}
                 <button type="button" data-tile onClick={() => show('settings')}><Gear /><b>Settings</b><small>{'\u00a0'}</small></button>
               </nav>
-              <nav className="dock" aria-label="Dock" inert={open === 'settings' && width < 940}>
+              {Terminal && terminal === 'open' && <Terminal open={open === 'terminal'} accent={ACCENTS.find((a) => a.id === chosen.accent)!.color} onClose={() => show(null)} />}
+              <nav className="dock" aria-label="Dock" inert={(open === 'settings' && width < 940) || (open === 'terminal' && width < 620)}>
                 {docked.map((a) => <a key={a.id} data-dock={a.id} data-name={a.name} data-state={a.state} aria-label={`${a.name}, ${STATES[a.state].toLowerCase()}`} {...link(a)}><Icon app={a} /><u /></a>)}
+                {terminal && <button type="button" data-dock="@terminal" data-name="Terminal" aria-label="Terminal" aria-expanded={open === 'terminal'} onClick={() => choose('@terminal')}><Prompt /></button>}
                 {gearFits && <button type="button" data-dock="@settings" data-name="Settings" aria-label="Settings" onClick={() => choose('@settings')}><Gear /></button>}
                 <button type="button" data-dock="@apps" data-name="All apps" aria-label="All apps" aria-expanded={open === 'apps'} onClick={() => choose('@apps')}><Grid /></button>
               </nav>
@@ -282,13 +301,13 @@ function App() {
                   })}
                   {!apps.length && <p>{NO_APPS}</p>}
                 </div>
-                {!view.canLogin && !view.admin && <p>To start and stop apps from here, set a password on the computer: <code>homeport password</code></p>}
+                {!view.canLogin && !view.admin && <p>To start and stop apps {terminal && 'and use the terminal '}from here, set a password on the computer: <code>homeport password</code></p>}
                 <footer>
                   <button type="button" className="quiet" onClick={() => show('settings')}>Settings</button>
                   {view.admin ? <button type="button" className="quiet" onClick={() => void send('/api/logout').then(refresh, refresh)}>Sign out</button> : view.canLogin && <button type="button" className="main" onClick={() => setSignIn('To start and stop apps on this computer.')}>Sign in</button>}
                 </footer>
               </section>
-              <SettingsPanel open={open === 'settings'} onClose={() => show(null)} />
+              <SettingsPanel open={open === 'settings'} terminal={terminal === 'open'} onClose={() => show(null)} />
             </>
           )}
         </>
@@ -297,7 +316,7 @@ function App() {
         {open !== 'control' && notices}
         {view && !view.apps.length && !away && !open && <p>{NO_APPS}</p>}
       </div>
-      <SignIn open={signIn !== null} about={signIn ?? ''} onClose={() => setSignIn(null)} onDone={refresh} />
+      <SignIn open={signIn !== null} about={signIn ?? ''} onClose={() => setSignIn(null)} onDone={async () => { await refresh(); if (signIn === FOR_TERMINAL) show('terminal'); }} />
       <div ref={splash} className="splash" hidden aria-hidden="true" />
     </div>
   );

@@ -22,7 +22,7 @@ export async function installApp(beforeSwap: () => Promise<void>) {
   console.log('Installing dependencies…');
   if (npm(['install', '--omit=dev', '--no-audit', '--no-fund', '--loglevel=error'], next).status !== 0) give('npm could not install the dependencies. The previous version, if any, was left as it was.');
   // The copy in use is only replaced by one that can start.
-  const trial = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(path.join(next, 'dist', 'server', 'app.js')).href)}); process.exit(0)`], { cwd: next, encoding: 'utf8' });
+  const trial = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(path.join(next, 'dist', 'server', 'app.js')).href)}); await import('node-pty'); process.exit(0)`], { cwd: next, encoding: 'utf8' });
   if (trial.status !== 0) give(`The new copy cannot start, so the previous version was left as it was.\n${trial.stderr.trim().slice(-800)}`);
   await beforeSwap();
   const old = `${paths.app}.old`;

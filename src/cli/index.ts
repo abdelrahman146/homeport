@@ -16,6 +16,7 @@ const { dashboardPort, endLeftover, findNginx } = await import('../server/nginx.
 const { logFile } = await import('../server/log.ts');
 const { startApp, stateOf, stopApp } = await import('../server/apps.ts');
 const { readServing, readTailnet, targetOf } = await import('../server/tailscale.ts');
+const { quitTerminals } = await import('../server/terminal.ts');
 const { isPortFree, portOwner } = await import('./ports.ts');
 const { findUpdate, installUpdate, readPackage } = await import('./update.ts');
 const { commandFile, installApp, isInstalledCopy } = await import('./install.ts');
@@ -32,7 +33,7 @@ const HELP = `Homeport: one address for the apps on this computer
   homeport status                Show Homeport, its address and your apps
   homeport open                  Open the dashboard in the browser
   homeport connect [--replace]   Send your Tailscale address to Homeport
-  homeport password              Set who may start and stop apps on the dashboard
+  homeport password              Set the admin of the dashboard
   homeport app list              Show your apps
   homeport app start <app>       Start an app
   homeport app stop <app>        Stop an app
@@ -149,6 +150,7 @@ async function doctor() {
     if (state === 'on' && port) { const address = await addressOf(port); line(!!address, 'Address', address ?? 'does not lead to Homeport. Run: homeport connect'); }
   }
   if ('config' in read) line(!!read.config.admin?.password, 'Admin', read.config.admin?.password ? read.config.admin.username : 'no password yet, so nobody can start and stop apps on the dashboard. Run: homeport password');
+  if ('config' in read && read.config.terminal) line(!!read.config.admin?.password, 'Terminal', read.config.admin?.password ? 'on, for the admin' : 'on, but nobody can open it before there is a password. Run: homeport password');
   if (!ok) process.exitCode = 1;
 }
 
@@ -181,6 +183,7 @@ async function uninstall() {
   const port = (await runningPort()) ?? ('config' in read ? read.config.port : null);
   if (port) await disconnect(port);
   await stopService(true);
+  await quitTerminals();
   for (const file of [commandFile(), paths.app, paths.run]) fs.rmSync(file, { recursive: true, force: true });
   console.log(`Removed. What is left is in ${paths.home}`);
 }

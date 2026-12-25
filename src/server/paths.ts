@@ -43,6 +43,10 @@ tailscale: true
 admin:
   username: admin
 
+# A command line on the dashboard, that can do everything you can do on this computer. Only the admin can open it.
+# Set the password with: homeport password
+# terminal: true
+
 # Each app is served at /apps/<its key>/. For example:
 #
 #   notes:

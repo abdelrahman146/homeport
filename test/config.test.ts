@@ -12,7 +12,7 @@ const problem = (text: string) => { const r = parseConfig(text); return 'problem
 describe('the config', () => {
   it('is complete from the start, and only the user can read it', () => {
     ensureHome();
-    expect(readConfig()).toEqual({ config: { name: 'Homeport', port: 4700, tailscale: true, hosts: [], admin: { username: 'admin' }, apps: {} } });
+    expect(readConfig()).toEqual({ config: { name: 'Homeport', port: 4700, tailscale: true, hosts: [], terminal: false, admin: { username: 'admin' }, apps: {} } });
     expect(fs.statSync(paths.config).mode & 0o077).toBe(0);
   });
   it('fills in what was left out', () => {

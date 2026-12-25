@@ -22,10 +22,10 @@ export const HOURS: Record<string, number> = { sunrise: 6.5, day: 12.5, sunset: 
 
 const CHOICES = {
   wallpaper: WALLPAPERS.map((w) => w.id), light: ['auto', ...Object.keys(HOURS)], theme: ['auto', 'light', 'dark'], accent: ACCENTS.map((a) => a.id),
-  font: FONTS.map((f) => f.id), weight: ['light', 'regular', 'bold'], clock: ['auto', '24', '12'], dock: ['small', 'medium', 'large'],
+  font: FONTS.map((f) => f.id), weight: ['light', 'regular', 'bold'], clock: ['auto', '24', '12'], dock: ['small', 'medium', 'large'], mono: ['small', 'medium', 'large'],
 };
-export interface Settings { wallpaper: string; light: string; theme: string; accent: string; font: string; weight: string; clock: string; dock: string; swell: boolean; motion: boolean; tilt: boolean }
-export const FIRST: Settings = { wallpaper: 'dunes', light: 'auto', theme: 'auto', accent: 'apricot', font: 'urbanist', weight: 'regular', clock: 'auto', dock: 'medium', swell: true, motion: true, tilt: false };
+export interface Settings { wallpaper: string; light: string; theme: string; accent: string; font: string; weight: string; clock: string; dock: string; /** Size of the text in the terminal. */ mono: string; swell: boolean; motion: boolean; tilt: boolean }
+export const FIRST: Settings = { wallpaper: 'dunes', light: 'auto', theme: 'auto', accent: 'apricot', font: 'urbanist', weight: 'regular', clock: 'auto', dock: 'medium', mono: 'medium', swell: true, motion: true, tilt: false };
 
 /** Takes what is known and leaves out the rest, so that an old or damaged entry never breaks the page. */
 export function readSettings(saved: string | null, first = FIRST): Settings {

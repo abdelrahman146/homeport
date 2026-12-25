@@ -9,6 +9,7 @@ import type { Config } from './config.ts';
 import { log } from './log.ts';
 import { PICTURES as LOGO, drawnFor, logoVersion, pictureIn } from './logo.ts';
 import { PACKAGE_ROOT } from './paths.ts';
+import { COOKIE, terminalFor } from './terminal.ts';
 
 export interface Controls {
   version: string;
@@ -24,7 +25,8 @@ const TYPES: Record<string, string> = {
   '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 const PICTURES = ['.svg', '.png', '.jpg', '.jpeg', '.webp', '.ico'];
-const COOKIE = 'homeport';
+/** Some browsers do not count WebSockets to the own address as 'self'. */
+const policy = (host = '') => `connect-src 'self' ws://${host} wss://${host}; ${PAGE_POLICY}`;
 const PAGE_POLICY = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -66,7 +68,7 @@ export function createApp(controls: Controls) {
     const config = controls.config();
     const isBoss = admin(c);
     return c.json({
-      name: config.name, version: controls.version, admin: isBoss, canLogin: !!config.admin?.password, problem: isBoss ? controls.problem() : null,
+      name: config.name, version: controls.version, admin: isBoss, canLogin: !!config.admin?.password, problem: isBoss ? controls.problem() : null, terminal: terminalFor(config, getCookie(c, COOKIE)),
       apps: await Promise.all(Object.entries(config.apps).map(async ([id, a]) => {
         const icon = pictureIn(a.icon, PICTURES);
         return {
@@ -128,7 +130,7 @@ export function createApp(controls: Controls) {
     if (!fs.existsSync(file)) return c.text('The dashboard has not been built. Run "npm run build".', 500);
     const html = file.endsWith('.html');
     return new Response(html ? page(c, fs.readFileSync(file, 'utf8')) : fs.readFileSync(file), {
-      headers: { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': c.req.path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache', ...(html && { 'Content-Security-Policy': PAGE_POLICY }) },
+      headers: { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': c.req.path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache', ...(html && { 'Content-Security-Policy': policy(c.req.header('host')) }) },
     });
   });
   return app;

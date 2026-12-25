@@ -25,6 +25,7 @@ your phone → Tailscale (https) → nginx ─┬─ /              the dashboar
 - **One file to configure.** Add an app to `config.yaml` and save. It is there.
 - **Start and stop apps from anywhere.** From the dashboard with a password, or from the terminal.
 - **Feels like an operating system.** A glass dock, gestures, a control centre, and seven moving backgrounds whose light follows your day.
+- **A terminal, if you want one.** The command line of your Mac in a window or on your phone, with shells that go on when you close it.
 - **Works on a phone.** Add it to the home screen, and it opens like an app.
 - **Yours to name.** Your own name, your own logo.
 - **No cloud, no account, no tracking.** Homeport listens only on your computer.
@@ -78,6 +79,8 @@ apps:
 
 Only `name` and `port` are needed for an app. If there is a mistake in the file, Homeport goes on with the last good version and tells you the line, in `homeport status` and to the admin on the dashboard.
 
+`terminal: true` adds [a terminal](#the-terminal).
+
 `hosts` lists more names this computer may be reached by. Those from Tailscale are known already. Rules of your own for nginx go into `~/homeport/nginx/extra/*.conf`.
 
 ### What an app has to do
@@ -86,6 +89,21 @@ An app lives under a path, so it must not assume that it owns the whole address:
 
 - **Links.** `/style.css` belongs to the dashboard. Homeport takes `/apps/notes` off before it passes a request on, and names it in the header `X-Forwarded-Prefix`. The easiest way is to write it into a `<base href="/apps/notes/">` tag and keep every link relative.
 - **Storage.** All apps share one address, and with it the browser's `localStorage`, caches and cookies. Put the name of the app into the names you use there.
+
+## The terminal
+
+```yaml
+terminal: true
+```
+
+This puts the command line of your Mac into the dock: your own shell with your own setup, as the user Homeport runs as.
+
+- **Shells live on the Mac.** Close the window, lock the phone or restart Homeport, and they go on. Open the terminal on another device, and you see the same ones. They end when you end them, or when the Mac restarts.
+- **On a phone** there is a row with the keys its keyboard lacks. *Select* shows everything as plain text to copy from.
+- **macOS asks on the Mac's own screen** the first time a shell opens protected folders such as Desktop, Documents or Downloads. To allow all of them, add `node` to System Settings → Privacy & Security → Full Disk Access.
+
+> [!WARNING]
+> The terminal can do everything you can do on that Mac, so only the admin can open it. Choose a strong password, on the Mac, with `homeport password`. The terminal is off until you turn it on.
 
 ## Make it yours
 
@@ -102,7 +120,7 @@ The settings hold the background and its light, the theme, an accent colour, eig
 
 - Homeport only listens on `127.0.0.1`, so other devices get in through Tailscale alone. Let your apps listen there too, and not on `0.0.0.0`.
 - Everybody who can reach that address in your tailnet can see the dashboard and open the apps. Starting and stopping them needs the admin password. If an app has to be private, it needs a sign-in of its own.
-- Only add apps you trust. They share one address, so the code of an app could use your admin sign-in while you are signed in.
+- Only add apps you trust. They share one address, so the code of an app could use your admin sign-in while you are signed in, and with it the terminal.
 
 ## Commands
 
@@ -113,7 +131,7 @@ The settings hold the background and its light, the theme, an accent colour, eig
 | `homeport status` | Shows Homeport, its address and your apps |
 | `homeport open` | Opens the dashboard |
 | `homeport connect` | Sends your Tailscale address to Homeport. Asks before it replaces something. |
-| `homeport password` | Sets who may start and stop apps on the dashboard |
+| `homeport password` | Sets the admin, who may start and stop apps and use the terminal |
 | `homeport app list`, `app start <app>`, `app stop <app>` | Controls your apps, without signing in |
 | `homeport logs`, `doctor` | Shows today's log, checks that everything is there |
 | `homeport uninstall` | Removes Homeport and keeps your config |

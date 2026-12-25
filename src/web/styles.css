@@ -39,6 +39,7 @@ canvas, .fading { display: block; }
 .icon .letter { display: grid; place-items: center; border-radius: 24%; background: var(--accent); color: var(--on-accent); font-weight: 650; container-type: size; }
 .icon .letter { font-size: 2.6rem; }
 .icon.system { border-radius: 24%; color: #fff; background: linear-gradient(rgb(255 255 255 / 0.26), rgb(255 255 255 / 0.1)), rgb(52 36 72 / 0.52); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3); }
+.icon.system.dark { background: linear-gradient(rgb(255 255 255 / 0.12), transparent), #1b1128; }
 .icon.system > svg { inset: 15%; width: 70%; height: 70%; }
 
 .dock > * { position: absolute; left: -50px; top: -100px; width: 100px; height: 100px; transform-origin: 50% 100%; will-change: transform; }
@@ -139,6 +140,49 @@ button:disabled { cursor: default; }
 .card .main { margin-top: 0.35rem; min-width: 8rem; }
 .hopping { animation: hop 0.64s infinite; }
 @keyframes hop { 0%, 100% { transform: none; animation-timing-function: ease-out; } 50% { transform: translateY(-1.5rem); animation-timing-function: ease-in; } }
+
+/* The terminal is dark in every theme, as programs expect it to be. */
+.window { position: absolute; display: flex; flex-direction: column; overflow: hidden; border-radius: 1.35rem; background: rgb(22 14 32 / 0.86); color: #f1eaf5; opacity: 0; --soft: #c9bcd4; --well: rgb(255 255 255 / 0.12); }
+.window header { flex: none; display: flex; align-items: center; gap: 0.25rem; padding: 0.4rem 0.45rem 0.3rem; touch-action: none; }
+.window svg { width: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.25rem; overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-x; }
+.tab { flex: 0 1 auto; min-width: 6.5rem; max-width: 15rem; display: flex; align-items: center; border-radius: 1rem; color: var(--soft); }
+.tab[data-on] { background: var(--well); color: #fff; }
+.tab:not([data-on]):hover { background: rgb(255 255 255 / 0.06); }
+.tab button:first-child { flex: 1; min-width: 0; height: 2.25rem; padding-inline-start: 0.95rem; text-align: start; font-size: 0.9375rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab button:last-child { flex: none; width: 2.1rem; height: 2.25rem; display: grid; place-items: center; opacity: 0.75; }
+.tab button:last-child:hover { opacity: 1; }
+.tab svg { width: 1.05rem; }
+.tool { flex: none; width: 2.4rem; height: 2.25rem; display: grid; place-items: center; border-radius: 1rem; }
+.tool:hover { background: var(--well); }
+.window :focus-visible { outline-offset: -3px; }
+.lines { flex: 1; min-height: 0; margin: 0.25rem 0.5rem 0.65rem 0.95rem; overflow: hidden; touch-action: none; }
+.lines .xterm { height: 100%; }
+/* Below this size the iPhone zooms in as soon as somebody types. */
+.lines .xterm-helper-textarea { font-size: 16px !important; -webkit-user-select: text; user-select: text; }
+.lines .xterm-viewport { background: none !important; }
+.lines .xterm .slider { width: 6px !important; margin-left: 5px; border-radius: 3px; }
+.said { flex: none; display: flex; align-items: center; gap: 0.5rem; margin: 0.15rem 0.6rem 0.35rem; padding: 0.35rem 0.4rem 0.35rem 0.9rem; min-height: 2.9rem; border-radius: 1.1rem; background: var(--well); font-size: 0.9375rem; font-weight: 600; }
+.said span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.said button, .reading footer button { min-height: 2.2rem; padding: 0 0.95rem; border-radius: 0.9rem; font-weight: 650; background: var(--well); }
+.window .strong { background: var(--accent); color: var(--on-accent); }
+.reading { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.reading pre { flex: 1; min-height: 0; overflow: auto; padding: 0.5rem 1rem; font: 0.8125rem/1.45 'JetBrains Mono Variable', ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; touch-action: pan-y; overscroll-behavior: contain; }
+.reading footer { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0.6rem 0.75rem; }
+.reading footer button { min-height: 2.75rem; border-radius: 1.2rem; padding: 0 1.2rem; }
+.window:has(.reading) .lines { position: absolute; visibility: hidden; inset: 3.2rem 0 0; }
+.keys { flex: none; display: flex; gap: 0.35rem; padding: 0.35rem 0.5rem 0.5rem; overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-x; }
+.keys button { flex: 1 0 auto; min-width: 2.6rem; height: 2.75rem; padding: 0 0.7rem; border-radius: 0.85rem; background: var(--well); font-weight: 600; touch-action: pan-x; }
+.keys button:active { background: rgb(255 255 255 / 0.26); }
+.keys [aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+.corner { position: absolute; right: 0; bottom: 0; width: 1.4rem; height: 1.4rem; cursor: nwse-resize; touch-action: none; }
+@media (max-width: 619px) {
+  .window { border-radius: 0; background: #160e20; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .window[data-keyboard] { padding-bottom: 0; }
+  .lines { margin: 0.15rem 0.25rem 0.25rem 0.6rem; }
+  .tool { width: 2.75rem; height: 2.75rem; }
+  .tab button { height: 2.75rem !important; }
+}
 
 .notes { position: absolute; top: calc(env(safe-area-inset-top) + 3.1rem); left: 50%; translate: -50%; width: max-content; max-width: min(calc(100vw - 1.5rem), 34rem); display: grid; gap: 0.6rem; justify-items: center; pointer-events: none; }
 .notes p, dialog { color: var(--ink); background: var(--glass); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28), 0 1rem 2.5rem -0.5rem rgb(12 4 20 / 0.45); }
