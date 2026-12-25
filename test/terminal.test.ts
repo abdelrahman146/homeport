@@ -102,7 +102,7 @@ describe('the terminal', () => {
     phone.do({ do: 'show', id: phone.tabs[0]!.id, cols: 40, rows: 12 });
     await phone.sees('sum=42');
     await until(() => page.size.join() === '40,12', 'the size to change on the first');
-    phone.type('echo from-$((1+1))-phone; printf "\\u65e5\\U1F680"; stty size\r');
+    phone.type('echo from-$((1+1))-phone; printf "\\346\\227\\245\\360\\237\\232\\200"; stty size\r');
     await page.sees('from-2-phone');
     await phone.sees(/日🚀12 40/);
     phone.socket.close();
@@ -133,7 +133,8 @@ describe('the terminal', () => {
     expect(page.text).toContain('400000');
   });
   it('answers programs that ask about the terminal once, also with several pages', async () => {
-    page.type("printf '\\033]11;?\\033\\\\'; read -rs -t 1 -k 24 a; echo \"${(q)a}\"\r");
+    fs.writeFileSync(path.join(home, 'ask'), "printf '\\033]11;?\\033\\\\'; read -rs -t 2 -k 24 a; echo \"${(q)a}\"\n");
+    page.type('/bin/zsh -f ask\r'); // the shell of the user may be another one
     await page.sees('rgb:1616/0e0e/2020');
   });
   it('asks before it ends something that runs', async () => {
