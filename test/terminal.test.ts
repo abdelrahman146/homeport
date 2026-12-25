@@ -22,8 +22,9 @@ const launch = async () => {
   await until(async () => (await view().catch(() => null)) !== null, 'Homeport');
 };
 const halt = async () => { const over = new Promise((r) => main.once('exit', r)); main.kill('SIGTERM'); await over; };
-const signIn = async (password: string) => ({ cookie: (await fetch(`http://127.0.0.1:${port}/api/login`, { method: 'POST', body: JSON.stringify({ username: 'me', password }) })).headers.get('set-cookie')!.split(';')[0]! });
-const view = async ({ cookie } = admin) => (await (await fetch(`http://127.0.0.1:${port}/api/view`, { headers: { cookie } })).json()) as { terminal: string | null };
+// A connection for each request: nginx closes the open ones when the config changes.
+const signIn = async (password: string) => ({ cookie: (await fetch(`http://127.0.0.1:${port}/api/login`, { method: 'POST', headers: { connection: 'close' }, body: JSON.stringify({ username: 'me', password }) })).headers.get('set-cookie')!.split(';')[0]! });
+const view = async ({ cookie } = admin) => (await (await fetch(`http://127.0.0.1:${port}/api/view`, { headers: { cookie, connection: 'close' } })).json()) as { terminal: string | null };
 
 /** A page as the browser would be one, that only collects the text. */
 class Page {
