@@ -1,5 +1,5 @@
 // Says so when the computer cannot be reached, instead of leaving the browser's error page. The apps under /apps/ look after themselves.
-const CACHE = 'homeport 3';
+const CACHE = 'homeport 4';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.add(new Request('/offline.html', { cache: 'reload' })))); });
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const name of await caches.keys()) if (name.startsWith('homeport ') && name !== CACHE) await caches.delete(name);

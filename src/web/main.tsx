@@ -201,6 +201,7 @@ function App() {
     const box = from.getBoundingClientRect();
     const el = splash.current!;
     el.style.background = colorOf(from.querySelector('img')) ?? 'var(--accent)';
+    document.documentElement.style.setProperty('--edge', el.style.background);
     el.replaceChildren(from.cloneNode(true));
     el.hidden = false;
     setLeaving(true);

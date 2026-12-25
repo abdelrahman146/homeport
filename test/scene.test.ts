@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { lightAt as at } from '../src/web/scene.ts';
+import { edgeOf, lightAt as at } from '../src/web/scene.ts';
 import { FIRST, readSettings } from '../src/web/settings.ts';
 import { WALLPAPERS } from '../src/web/wallpapers.ts';
 
@@ -30,6 +30,7 @@ test('white words stay readable on the sky where the clock stands', () => {
   for (const place of WALLPAPERS) for (let hour = 0; hour < 24; hour += 0.25) {
     const { colors } = lightAt(hour, place);
     expect(1.05 / (light(channels(colors['--top']!)) + 0.05), `${place.id} top at ${hour}`).toBeGreaterThan(4.5);
+    expect(1.05 / (light(channels(edgeOf(colors['--top']!))) + 0.05), `${place.id} behind the clock of a phone at ${hour}`).toBeGreaterThan(4.5);
     expect(1.05 / (light(channels(colors['--middle']!)) + 0.05), `${place.id} middle at ${hour}`).toBeGreaterThan(3); // only the large clock and date reach this far down
   }
 });

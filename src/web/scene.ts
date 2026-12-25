@@ -30,6 +30,12 @@ const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i +
 const ease = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 const mix = (a: string, b: string, t: number) => `#${channels(a).map((v, i) => Math.round(v + (channels(b)[i]! - v) * t).toString(16).padStart(2, '0')).join('')}`;
 
+/** The sky at its upper edge as it is seen, with the strength that glass.ts gives to colours. `dim` is how much darker it is, from 0 to 1. */
+export const edgeOf = (top: string, dim = 0) => {
+  const c = channels(top); const grey = c[0]! * 0.3 + c[1]! * 0.59 + c[2]! * 0.11;
+  return `#${c.map((v) => Math.round(Math.min(255, Math.max(0, grey + (v - grey) * 1.2)) * (1 - dim)).toString(16).padStart(2, '0')).join('')}`;
+};
+
 export interface Light {
   colors: Record<string, string>;
   /** In percent of the screen. */

@@ -6,13 +6,13 @@
     <title>%NAME%</title>
     <meta name="theme-color" content="#2a1a3e" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <!-- The landscape goes up behind the clock of the phone. -->
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="%NAME%" />
     <!-- logo -->
     <link rel="manifest" href="/app.webmanifest" />
   </head>
   <body>
+    <!-- An iPhone blurs the top of an installed page, unless something fixed there has a colour for the strip behind its clock. See ".edge". -->
+    <div class="edge" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="./main.tsx"></script>
   </body>

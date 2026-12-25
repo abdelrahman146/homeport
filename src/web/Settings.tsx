@@ -34,7 +34,7 @@ function useThumbnails(light: string, visible: boolean) {
       const w = left.shift();
       const to = w && box.current?.querySelector<HTMLCanvasElement>(`canvas[data-id="${w.id}"]`);
       if (!w || !to || !glass.works) { if (!w) drawn.current = String(hour); glass.end(); return; }
-      glass.draw(w.id, { width: 900, height: 600, time: 24, camera: { x: 0, y: 0 }, light: lightAt(hour, w.mood), calm: 0, dark: 0, panes: [] }, 0.5);
+      glass.draw(w.id, { width: 900, height: 600, time: 24, camera: { x: 0, y: 0 }, light: lightAt(hour, w.mood), calm: 0, fade: 0, dark: 0, panes: [] }, 0.5);
       to.getContext('2d')?.drawImage(glass.canvas, 0, 0, to.width, to.height);
       frame = requestAnimationFrame(next);
     };

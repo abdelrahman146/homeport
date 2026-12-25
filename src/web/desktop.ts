@@ -1,6 +1,6 @@
-import { Glass, type Pane } from './glass.ts';
+import { DIMMED, Glass, type Pane } from './glass.ts';
 import { Spring, clamp, lerp } from './motion.ts';
-import { type Light, lightAt } from './scene.ts';
+import { edgeOf, type Light, lightAt } from './scene.ts';
 import { HOURS, type Settings } from './settings.ts';
 import { WALLPAPERS } from './wallpapers.ts';
 
@@ -31,6 +31,8 @@ export class Desktop {
   private pointer = { x: 0, y: 0 }; private tilt = { x: 0, y: 0 }; private tilting = false;
   private over: number | null = null; private tipOf: Item | null = null; private tipTop = 0; private tipText = ''; private menuItem: Item | null = null;
   private touch: { x: number; y: number; lastY: number; at: number; speed: number; dock: boolean; finger: boolean; moved: boolean; drag: 'apps' | 'control' | 'shut' | 'none' | null; hold: ReturnType<typeof setTimeout> | undefined } | null = null;
+  /** Phones and tablets show their clock on one colour, so the sky begins with it there. */
+  private finger = matchMedia('(pointer: coarse)');
   private swallow = 0; private stop = new AbortController();
   private s = {
     camX: new Spring(0, 26, 10), camY: new Spring(0, 26, 10), dark: new Spring(0, 40, 13), swell: new Spring(0, 260, 30), tip: new Spring(0, 420, 32), tipX: new Spring(0, 520, 40), tipW: new Spring(80, 520, 40),
@@ -77,7 +79,8 @@ export class Desktop {
   /** All apps can be swiped away, unless there are so many that a swipe has to scroll them. */
   private scrollable() { const apps = this.parts.get('apps'); if (apps) apps.style.touchAction = apps.scrollHeight > apps.clientHeight + 1 ? 'pan-y' : 'none'; }
   private measure = () => {
-    this.W = innerWidth; this.H = innerHeight; this.stale = true;
+    // Not innerHeight: Safari on a phone can give another height there than the page has, while its bars come and go.
+    this.W = this.root.clientWidth; this.H = this.root.clientHeight; this.stale = true;
     this.scrollable();
     const probe = getComputedStyle(this.parts.get('safe')!);
     this.safe = { top: parseFloat(probe.paddingTop) || 0, bottom: parseFloat(probe.paddingBottom) || 0 };
@@ -104,6 +107,7 @@ export class Desktop {
   private listen() {
     const on = <K extends keyof WindowEventMap>(name: K, act: (e: WindowEventMap[K]) => void, options: AddEventListenerOptions = {}) => addEventListener(name, act, { ...options, signal: this.stop.signal });
     on('resize', this.measure);
+    const box = new ResizeObserver(this.measure); box.observe(this.root); this.stop.signal.addEventListener('abort', () => box.disconnect());
     on('pointermove', (e) => this.move(e)); on('pointerdown', (e) => this.down(e)); on('pointerup', (e) => this.up(e)); on('pointercancel', (e) => this.up(e));
     on('click', (e) => { if (performance.now() < this.swallow && (e.target as Element).closest?.('[data-dock]')) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
     on('contextmenu', (e) => { if (!this.inDock(e.clientX, e.clientY) || this.onWindow(e) || this.model.open === 'settings' && this.W < WIDE) return; const item = this.at(e.clientX); e.preventDefault(); if (item && !item.id.startsWith('@')) this.calls.open('menu', item.id); });
@@ -291,12 +295,20 @@ export class Desktop {
     const root = document.documentElement;
     for (const [name, value] of Object.entries(this.light.colors)) root.style.setProperty(name, value);
     root.dataset.theme = this.darkGlass() ? 'dark' : 'light';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', this.light.colors['--top']!);
+    this.paintEdge();
     this.stale = true;
+  }
+  /** The colour behind the clock of a phone. It changes at once to where the page is going. */
+  private paintEdge() {
+    if (this.model.leaving) return; // main.tsx gave it the colour of the app that opens
+    const full = this.s.terminal.to && this.W < 620;
+    const color = full ? '#160e20' : edgeOf(this.light.colors['--top']!, this.glass.works ? DIMMED * this.s.apps.to : 0);
+    document.documentElement.style.setProperty('--edge', color);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
   }
   private paintGlass(now: number) {
     this.drawn = now;
-    if (this.glass.works) this.glass.draw(this.wallpaper, { width: this.W, height: this.H, time: this.model.settings.motion ? now / 1000 : 0, camera: { x: this.s.camX.x, y: this.s.camY.x }, light: this.light, calm: clamp(this.s.apps.x, 0, 1), dark: this.s.dark.x, panes: this.panes });
+    if (this.glass.works) this.glass.draw(this.wallpaper, { width: this.W, height: this.H, time: this.model.settings.motion ? now / 1000 : 0, camera: { x: this.s.camX.x, y: this.s.camY.x }, light: this.light, calm: clamp(this.s.apps.x, 0, 1), fade: this.finger.matches ? 84 : 0, dark: this.s.dark.x, panes: this.panes });
     if (!this.glass.works) this.plain();
   }
   /** Without WebGL: the glass of the browser itself, on a plain sky. */

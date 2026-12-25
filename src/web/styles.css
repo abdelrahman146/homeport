@@ -20,6 +20,8 @@ canvas, .fading { display: block; }
 .pane { position: absolute; left: 0; top: 0; background: color-mix(in srgb, #fffbf7 var(--tint), transparent); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35); }
 :root[data-theme='dark'] .pane { background: color-mix(in srgb, #1a1126 var(--tint), transparent); }
 .pane[hidden] { display: none; }
+/* Only says which colour belongs behind the clock of an iPhone, and paints nothing. Safari takes it from what is fixed on top in the middle of the upper edge, as wide as the screen, higher than 10px, and visible to it; otherwise it blurs what is there. */
+.edge { position: fixed; z-index: 99; inset: 0 0 auto; height: 12px; pointer-events: none; background-color: var(--edge, #160b22); -webkit-background-clip: text; background-clip: text; }
 .safe { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
 
 .bar { position: absolute; inset: env(safe-area-inset-top) 0 auto; height: 2.75rem; padding: 0 0.625rem 0 1.125rem; display: flex; align-items: center; justify-content: space-between; text-shadow: 0 1px 8px rgb(0 0 0 / 0.3); }
