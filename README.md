@@ -12,13 +12,13 @@
 
 </div>
 
-You run things on your computer: a notes app, a photo library, the tool you built last weekend. Each has its own port, and none of them is on your phone.
+You run things on your computer: a recipe box, a photo library, the tool you built last weekend. Each has its own port, and none of them is on your phone.
 
 Homeport puts them all behind one address. A dashboard shows them, nginx gives each one a path of its own, and [Tailscale](https://tailscale.com) makes that address reachable from your own devices without opening it to the internet.
 
 ```
 your phone → Tailscale (https) → nginx ─┬─ /              the dashboard
-                                        ├─ /apps/notes/   an app on port 5000
+                                        ├─ /apps/recipes/ an app on port 5000
                                         └─ /apps/photos/  an app on port 6000
 ```
 
@@ -26,6 +26,7 @@ your phone → Tailscale (https) → nginx ─┬─ /              the dashboar
 - **Start and stop apps from anywhere.** From the dashboard with a password, or from the terminal.
 - **Feels like an operating system.** A glass dock, gestures, a control centre, and seven moving backgrounds whose light follows your day.
 - **Your files, if you want them.** Look around in the folders of your Mac, download and upload, from the sofa or from the train.
+- **Notes, if you want them.** Write on the laptop, go on writing on the phone. They stay plain Markdown files on your Mac.
 - **A terminal, if you want one.** The command line of your Mac in a window or on your phone, with shells that go on when you close it.
 - **Works on a phone.** Add it to the home screen, and it opens like an app.
 - **Yours to name.** Your own name, your own logo.
@@ -68,19 +69,19 @@ admin:
   username: me
   password: scrypt$...            # written by: homeport password
 apps:
-  notes:                          # its address: /apps/notes/
+  recipes:                        # its address: /apps/recipes/
     name: Notes
     description: What I want to remember
-    icon: icons/notes.svg         # a file in ~/homeport
+    icon: icons/recipes.svg       # a file in ~/homeport
     port: 5000                    # where it listens on 127.0.0.1
     health: /                     # answers when the app is up
-    start: notes start            # optional
-    stop: notes stop              # optional; without it, what "start" began is ended
+    start: recipes start          # optional
+    stop: recipes stop            # optional; without it, what "start" began is ended
 ```
 
 Only `name` and `port` are needed for an app. If there is a mistake in the file, Homeport goes on with the last good version and tells you the line, in `homeport status` and to the admin on the dashboard.
 
-`files: true` adds [your files](#files), and `terminal: true` adds [a terminal](#the-terminal).
+`files: true` adds [your files](#files), `notes: true` adds [notes](#notes), and `terminal: true` adds [a terminal](#the-terminal).
 
 `hosts` lists more names this computer may be reached by. Those from Tailscale are known already. Rules of your own for nginx go into `~/homeport/nginx/extra/*.conf`.
 
@@ -88,7 +89,7 @@ Only `name` and `port` are needed for an app. If there is a mistake in the file,
 
 An app lives under a path, so it must not assume that it owns the whole address:
 
-- **Links.** `/style.css` belongs to the dashboard. Homeport takes `/apps/notes` off before it passes a request on, and names it in the header `X-Forwarded-Prefix`. The easiest way is to write it into a `<base href="/apps/notes/">` tag and keep every link relative.
+- **Links.** `/style.css` belongs to the dashboard. Homeport takes `/apps/recipes` off before it passes a request on, and names it in the header `X-Forwarded-Prefix`. The easiest way is to write it into a `<base href="/apps/notes/">` tag and keep every link relative.
 - **Storage.** All apps share one address, and with it the browser's `localStorage`, caches and cookies. Put the name of the app into the names you use there.
 
 ## Files
@@ -108,6 +109,23 @@ This puts the folders of your Mac into the dock, as far as the user Homeport run
 
 > [!WARNING]
 > Whoever gets in can read, change and take everything your user can on that Mac, so only the admin can open the files. Choose a strong password, on the Mac, with `homeport password`. The files are off until you turn them on.
+
+## Notes
+
+```yaml
+notes: true
+```
+
+- **Plain files.** A note is a Markdown file in `Documents/Notes`, a collection is a folder in there, and folders can have folders. Every other program can read and change them too.
+- **Looks finished while you write.** Headings, lists, tables, pictures and code look the way they will be read. Only the line you are on shows its signs. The book on top is for reading.
+- **Saves by itself.** Without a connection it keeps what you wrote, and saves it when the Mac can be reached again. When a note was changed somewhere else meanwhile, you are asked which one to keep.
+- **Links.** Type `[[` and choose a note. A link to a note that does not exist makes it. When a note gets another name or place, the links to it follow, and every note says which others lead to it.
+- **Right to left.** Arabic, Hebrew and other such paragraphs run the right way by themselves, also in the middle of an English note.
+- **Pictures** can be pasted, dropped, or taken with the phone. They are kept in `Documents/Notes/Pictures`.
+
+With `files: true`, Markdown files in other folders open here too. The first time, macOS may ask on the Mac whether Homeport may use the Documents folder.
+
+Only the admin can open the notes.
 
 ## The terminal
 
@@ -139,7 +157,7 @@ The settings hold the background and its light, the theme, an accent colour, eig
 
 - Homeport only listens on `127.0.0.1`, so other devices get in through Tailscale alone. Let your apps listen there too, and not on `0.0.0.0`.
 - Everybody who can reach that address in your tailnet can see the dashboard and open the apps. Starting and stopping them needs the admin password. If an app has to be private, it needs a sign-in of its own.
-- Only add apps you trust. They share one address, so the code of an app could use your admin sign-in while you are signed in, and with it your files and the terminal.
+- Only add apps you trust. They share one address, so the code of an app could use your admin sign-in while you are signed in, and with it your files, your notes and the terminal.
 
 ## Commands
 
@@ -150,7 +168,7 @@ The settings hold the background and its light, the theme, an accent colour, eig
 | `homeport status` | Shows Homeport, its address and your apps |
 | `homeport open` | Opens the dashboard |
 | `homeport connect` | Sends your Tailscale address to Homeport. Asks before it replaces something. |
-| `homeport password` | Sets the admin, who may start and stop apps and open the files and the terminal |
+| `homeport password` | Sets the admin, who may start and stop apps and open the files, the notes and the terminal |
 | `homeport app list`, `app start <app>`, `app stop <app>` | Controls your apps, without signing in |
 | `homeport logs`, `doctor` | Shows today's log, checks that everything is there |
 | `homeport uninstall` | Removes Homeport and keeps your config |

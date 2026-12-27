@@ -27,6 +27,8 @@ const configSchema = z.strictObject({
   terminal: z.boolean().default(false),
   /** The files of this computer on the dashboard, as far as its user may see and change them. */
   files: z.boolean().default(false),
+  /** Notes on the dashboard: Markdown files in the folder Documents/Notes. */
+  notes: z.boolean().default(false),
   apps: z.record(z.string(), appSchema).nullish().transform((apps) => apps ?? {}),
 }).superRefine((c, ctx) => {
   for (const [id, app] of Object.entries(c.apps)) {

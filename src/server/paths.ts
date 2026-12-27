@@ -50,16 +50,19 @@ admin:
 # Your files on the dashboard, to look around, download and upload. Only the admin can open them.
 # files: true
 
+# Notes to write and read on every device, kept as Markdown files in Documents/Notes. Only the admin can open them.
+# notes: true
+
 # Each app is served at /apps/<its key>/. For example:
 #
-#   notes:
-#     name: Notes
-#     description: What I want to remember
-#     icon: icons/notes.svg          # a file in this folder
+#   recipes:
+#     name: Recipes
+#     description: What we like to cook
+#     icon: icons/recipes.svg        # a file in this folder
 #     port: 5000                     # where it listens on 127.0.0.1
 #     health: /                      # answers when the app is up
-#     start: notes start
-#     stop: notes stop               # without it, Homeport ends what "start" began
+#     start: recipes start
+#     stop: recipes stop             # without it, Homeport ends what "start" began
 apps: {}
 `;
 

@@ -8,10 +8,14 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | nginx: writing its config, running and restarting it | `src/server/nginx.ts` |
 | Apps: whether they answer, starting and stopping | `src/server/apps.ts` |
 | Who may do what: names, sign-in | `src/server/access.ts` |
+| Files and notes: what both do on the disk | `src/server/disk.ts` |
 | Files: looking around, changing, downloading, uploading | `src/server/files.ts` |
 | Files: their window, and what is being uploaded | `src/web/Files.tsx`, `src/web/uploads.ts` |
 | Files: making small and viewable copies of pictures | `src/server/previews.ts` |
 | Files: showing one large, and the fingers on it | `src/web/Preview.tsx`, `src/web/Pdf.tsx`, `src/web/zoom.ts` |
+| Notes: reading, saving, searching, and links that follow | `src/server/notes.ts` |
+| Notes: what a link and a title are, for both sides | `src/shared/notes.ts` |
+| Notes: their window, the editor, and saving by itself | `src/web/Notes.tsx`, `src/web/editor.ts`, `src/web/keeper.ts` |
 | Terminal: who may in, and the process that holds the shells | `src/server/terminal.ts`, `src/server/terminal-host.ts` |
 | Terminal: its window | `src/web/Terminal.tsx` |
 | What windows share: place, size, moving them | `src/web/window.ts` |
@@ -66,6 +70,15 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 * The Trash is that of macOS, asked through `osascript`. Nothing is deleted for good.
 * Reading a protected folder waits until the person at the Mac has answered macOS. So items in the home folder are not counted, and the same folder is only read once at a time.
 * Every folder is a step in the history of the browser, with its path in the state and not in the address.
+
+## Notes
+
+* Everything is under `/api/notes`, for the admin only. The files in `Documents/Notes` are all there is: no database, and nothing beside them. The folder is made with the first note.
+* Each text has a version, made of its content. Saving names the version it was made from. If the file has another one by then, nothing is written and the answer is 409 with the text that is there.
+* The page keeps what is not saved yet in the storage of the browser, until the server has it. It asks every three seconds whether the open note was changed by others.
+* Renaming and moving goes through all notes, and corrects the links and the addresses of pictures.
+* The editor is CodeMirror. The text in it is always the Markdown itself, and everything that looks different is a decoration. So a note is saved as it was written, to the last space.
+* Paths outside `Documents/Notes` are only answered when the files are turned on too.
 
 ## The terminal
 

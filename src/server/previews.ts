@@ -1,11 +1,14 @@
 import { type ChildProcess, execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import type { Context } from 'hono';
 import sharp, { type SharpOptions } from 'sharp';
 import { showsAs } from '../shared/files.ts';
+import { Refused } from './disk.ts';
+import { log } from './log.ts';
 import { paths } from './paths.ts';
 
 const run = promisify(execFile);
@@ -13,8 +16,8 @@ const mac = process.platform === 'darwin';
 
 /** The longest side of a picture: in a list, on the screen, and for zooming in. */
 const SIDES = { small: 320, large: 2560, full: 6000 };
-export type Size = keyof typeof SIDES;
-export const isSize = (size: unknown): size is Size => typeof size === 'string' && Object.hasOwn(SIDES, size);
+type Size = keyof typeof SIDES;
+const isSize = (size: unknown): size is Size => typeof size === 'string' && Object.hasOwn(SIDES, size);
 
 /** What sharp reads by itself. macOS knows the others, such as photos of an iPhone and of cameras. */
 const OWN = /\.(jpe?g|jfif|png|gif|webp|avif|tiff?|svg)$/i;
@@ -138,4 +141,18 @@ export async function pictureOf(file: string, s: Stats, size: Size, signal: Abor
   under.set(key, { job, result });
   lanes[showsAs(file) === 'movie' ? 'films' : 'pictures'].add(job);
   return result;
+}
+
+/** A picture of a photo, or of the beginning of a film or document. The browser asks each time, so that it shows nothing after signing out. */
+export async function showPicture(c: Context, file: string, size: unknown) {
+  const s = await stat(file);
+  if (!isSize(size) || !s.isFile() || !['picture', 'movie', 'pdf'].includes(showsAs(file) ?? '')) throw new Refused(415, 'This cannot be shown.');
+  // A file that only lies in the cloud takes no room here. Showing a folder must not fetch all of it.
+  if (size === 'small' && s.size && !s.blocks) throw new Refused(415, 'This is not on the computer yet.');
+  const headers = { ETag: `"${s.size}-${Math.round(s.mtimeMs)}-${size}"`, 'Cache-Control': 'private, no-cache', 'Content-Security-Policy': "default-src 'none'; sandbox" };
+  if (c.req.header('if-none-match') === headers.ETag) return new Response(null, { status: 304, headers });
+  await (await open(file)).close(); // says what is wrong when it may not be read
+  const { signal } = c.req.raw;
+  const picture = await pictureOf(file, s, size, signal).catch((error: Error) => { if (!signal.aborted) log.warn('files.picture', { type: path.extname(file), error: error.message.split('\n')[0]!.replaceAll(file, 'the file') }); throw new Refused(415, 'This cannot be shown.'); });
+  return new Response(new Uint8Array(picture), { headers: { ...headers, 'Content-Type': 'image/webp' } });
 }

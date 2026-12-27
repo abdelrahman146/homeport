@@ -18,5 +18,6 @@ export interface View {
   terminal: 'open' | 'locked' | null;
   /** The files of this computer, in the same way. */
   files: 'open' | 'locked' | null;
+  notes: 'open' | 'locked' | null;
   apps: AppView[];
 }

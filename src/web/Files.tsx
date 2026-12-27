@@ -1,20 +1,16 @@
 import { type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type Item, type Listing, type Place, type Places, showsAs } from '../shared/files.ts';
+import { isNote } from '../shared/notes.ts';
 import { Preview, type PreviewActs, Thumb } from './Preview.tsx';
 import { Switch } from './Settings.tsx';
 import { Draw, type Drawn, Picture } from './drawings.tsx';
-import { clamp } from './motion.ts';
+import { Doing, type Failed, Sheet, abc, asker, things } from './parts.tsx';
 import { hourCycleOf, useSettings } from './settings.ts';
 import { uploads, useUploads } from './uploads.ts';
 import { useWindow } from './window.ts';
 
 // ---------- talking to the computer
-class Failed extends Error { readonly status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
-async function ask<T>(what: string, json?: object): Promise<T> {
-  const answer = await fetch(`/api/files/${what}`, json && { method: 'POST', body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } }).catch(() => { throw new Failed(0, 'The computer cannot be reached.'); });
-  if (!answer.ok) throw new Failed(answer.status, ((await answer.json().catch(() => ({}))) as { error?: string }).error ?? 'Something went wrong.');
-  return (await answer.json()) as T;
-}
+const ask = asker('files');
 const look = (folder: string) => ask<Listing>(`list?${new URLSearchParams({ path: folder })}`);
 async function download(paths: string[]) {
   const which = new URLSearchParams(paths.length === 1 ? { path: paths[0]! } : { bundle: (await ask<{ id: string }>('bundle', { paths })).id });
@@ -47,7 +43,6 @@ function sizeOf(bytes: number) {
   const value = bytes / 1000 ** step;
   return `${number.format(value < 10 && step > 1 ? value : Math.round(value))} ${['', 'KB', 'MB', 'GB', 'TB'][step]}`;
 }
-const things = (n: number, what = 'item') => `${n} ${what}${n === 1 ? '' : 's'}`;
 const amount = (item: Item) => (!item.folder ? sizeOf(item.size) : item.count === null ? '' : things(item.count));
 function dayOf(ms: number, hourCycle: string) {
   const [then, now] = [new Date(ms), new Date()];
@@ -67,7 +62,6 @@ function readLook(): Look {
   try { s = (JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}) as Partial<Look>; } catch { /* starts anew */ }
   return { tiles: s.tiles === true, by: s.by === 'changed' || s.by === 'size' ? s.by : 'name', down: s.down === true, hidden: s.hidden === true };
 }
-const abc = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const inOrder = (items: Item[], { by, down, hidden }: Look) => items.filter((i) => hidden || !i.hidden).sort((a, b) => Number(b.folder) - Number(a.folder) || (by === 'name' ? 0 : by === 'changed' ? a.changed - b.changed : (a.folder ? (a.count ?? 0) - (b.count ?? 0) : a.size - b.size)) * (down ? -1 : 1) || abc.compare(a.name, b.name) * (by === 'name' && down ? -1 : 1));
 /** So many are drawn at first. More would make a phone slow. */
 const MANY = 1000;
@@ -79,7 +73,7 @@ const isHere = () => location.hash === '#files';
 
 type Asked = { what: 'menu'; item: Item; x: number; y: number } | { what: 'look'; x: number; y: number } | { what: 'name'; item: Item | null } | { what: 'trash'; names: string[] } | { what: 'move'; names: string[] };
 
-export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { open: boolean; terminal: boolean; onTerminal: (folder: string) => void; onClose: () => void; onSignedOut: () => void }) {
+export function Files({ open, terminal, onTerminal, onNote, onClose, onSignedOut }: { open: boolean; terminal: boolean; onTerminal: (folder: string) => void; /** Opens a Markdown file in the notes, when they are turned on. */ onNote: ((path: string) => void) | null; onClose: () => void; onSignedOut: () => void }) {
   const { clock } = useSettings();
   const hourCycle = useMemo(() => hourCycleOf(clock), [clock]);
   const frame = useRef<HTMLElement>(null);
@@ -222,6 +216,7 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
     setPicked((old) => { if (!picking && !e?.metaKey && !e?.ctrlKey) return new Set([name]); const next = new Set(old); if (!next.delete(name)) next.add(name); return next; });
   };
   const menuAt = (item: Item, x: number, y: number) => { if (!picked.has(item.name)) { setPicked(phone ? new Set() : new Set([item.name])); anchor.current = item.name; } setAsked({ what: 'menu', item, x, y }); };
+  const openFile = (item: Item) => { if (onNote && isNote(item.name)) onNote(join(folder, item.name)); else view(item.name); };
   const act = {
     click(item: Item, e: MouseEvent) {
       if (picking) { pick(item.name, e); return; }
@@ -229,7 +224,7 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
       // Safari does not do this by itself, and then the space bar would do nothing.
       if (mouse) (e.currentTarget as HTMLElement).focus({ preventScroll: true });
       if (mouse && (e.metaKey || e.ctrlKey || e.shiftKey || e.detail === 1)) { pick(item.name, e); return; }
-      if (item.folder) go(join(folder, item.name)); else view(item.name);
+      if (item.folder) go(join(folder, item.name)); else openFile(item);
     },
     menu(item: Item, e: MouseEvent) { e.preventDefault(); const b = e.currentTarget.getBoundingClientRect(); menuAt(item, e.clientX || b.left, e.clientY || b.bottom); },
     get(item: Item) { fetchThem([item.name]); },
@@ -342,7 +337,7 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
         return (
           <Sheet label={say(names)} at={phone ? null : asked} onClose={() => setAsked(null)}>
             {phone && <div className="about"><Thumb item={item} path={join(folder, item.name)} /><span className="name"><b dir="auto">{item.name}</b><small>{[amount(item), small(dayOf(item.changed, hourCycle))].filter(Boolean).join(', ')}</small></span></div>}
-            {one && !phone && !large && <button type="button" onClick={() => (item.folder ? go(join(folder, item.name)) : view(item.name))}><Draw it="open" />Open</button>}
+            {one && !phone && !large && <button type="button" onClick={() => (item.folder ? go(join(folder, item.name)) : openFile(item))}><Draw it={item.folder ? 'open' : onNote && isNote(item.name) ? 'sheet' : 'open'} />{!item.folder && onNote && isNote(item.name) ? 'Open in Notes' : 'Open'}</button>}
             <button type="button" onClick={() => fetchThem(names)}><Draw it="down" />{one && !item.folder ? 'Download' : 'Download as zip'}</button>
             {one && item.folder && terminal && <button type="button" onClick={() => { setAsked(null); onTerminal(join(folder, item.name)); }}><Draw it="terminal" />Open in Terminal</button>}
             {one && <button type="button" onClick={() => setAsked({ what: 'name', item })}><Draw it="pen" />Rename</button>}
@@ -398,39 +393,6 @@ function Sending({ shown }: { shown: boolean }) {
       {!now.over && <u><i style={{ width: `${now.share * 100}%` }} /></u>}
       {(!now.over || failed > 0) && <div>{now.over && <button type="button" className="strong" onClick={() => uploads.again()}>Try again</button>}<button type="button" onClick={() => (now.over ? uploads.clear() : uploads.cancel())}>{now.over ? 'Close' : 'Cancel'}</button></div>}
     </div>
-  );
-}
-
-/** Slides up on a phone, and opens where the pointer is elsewhere. */
-function Sheet({ label, at, children, onClose }: { label: string; at: { x: number; y: number } | null; children: ReactNode; onClose: () => void }) {
-  const el = useRef<HTMLDialogElement>(null);
-  const [x, y] = [at?.x, at?.y];
-  useLayoutEffect(() => {
-    const d = el.current!;
-    if (!d.open) d.showModal();
-    if (x === undefined || y === undefined) return;
-    d.style.left = `${clamp(x, 8, innerWidth - d.offsetWidth - 8)}px`;
-    d.style.top = `${clamp(y, 8, innerHeight - d.offsetHeight - 8)}px`;
-  }, [x, y]);
-  return <dialog ref={el} className={at ? 'choices here' : 'choices'} aria-label={label} onClose={onClose} onClick={(e) => { if (e.target === el.current) onClose(); }}>{children}</dialog>;
-}
-
-/** A question with one answer that does something, and what went wrong with it. */
-function Doing({ title, does, off, children, onClose, onDo }: { title: string; does: string; off?: boolean; children: ReactNode; onClose: () => void; onDo: (form: HTMLFormElement) => Promise<void> }) {
-  const el = useRef<HTMLDialogElement>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useLayoutEffect(() => { if (!el.current!.open) el.current!.showModal(); }, []);
-  const submit = async (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); setBusy(true); setError(null); try { await onDo(e.currentTarget); } catch (problem) { setError((problem as Error).message); setBusy(false); } };
-  return (
-    <dialog ref={el} className="doing" aria-label={title} onClose={onClose}>
-      <form onSubmit={(e) => void submit(e)}>
-        <h2 dir="auto">{title}</h2>
-        {children}
-        {error && <p role="alert" className="failure">{error}</p>}
-        <div className="buttons"><button type="button" className="quiet" onClick={onClose}>Cancel</button><button className="main" disabled={busy || off}>{does}</button></div>
-      </form>
-    </dialog>
   );
 }
 

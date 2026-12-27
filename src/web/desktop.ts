@@ -6,7 +6,7 @@ import { WALLPAPERS } from './wallpapers.ts';
 import { fills } from './window.ts';
 
 /** What opens as a window. One at a time. */
-const WINDOWS = ['terminal', 'files'] as const;
+const WINDOWS = ['terminal', 'files', 'notes'] as const;
 export type Win = (typeof WINDOWS)[number];
 export const isWindow = (open: unknown): open is Win => WINDOWS.includes(open as Win);
 export type Open = 'control' | 'apps' | 'settings' | Win | 'menu' | null;
@@ -41,7 +41,7 @@ export class Desktop {
   private swallow = 0; private stop = new AbortController();
   private s = {
     camX: new Spring(0, 26, 10), camY: new Spring(0, 26, 10), dark: new Spring(0, 40, 13), swell: new Spring(0, 260, 30), tip: new Spring(0, 420, 32), tipX: new Spring(0, 520, 40), tipW: new Spring(80, 520, 40),
-    menu: new Spring(0, 380, 28), control: new Spring(0, 260, 25), apps: new Spring(0, 210, 27), settings: new Spring(0, 200, 25), terminal: new Spring(0, 230, 27), files: new Spring(0, 230, 27), leave: new Spring(0, 160, 24), size: new Spring(57, 260, 28),
+    menu: new Spring(0, 380, 28), control: new Spring(0, 260, 25), apps: new Spring(0, 210, 27), settings: new Spring(0, 200, 25), terminal: new Spring(0, 230, 27), files: new Spring(0, 230, 27), notes: new Spring(0, 230, 27), leave: new Spring(0, 160, 24), size: new Spring(57, 260, 28),
   };
 
   constructor(root: HTMLElement, canvas: HTMLCanvasElement, model: Model, calls: Calls) {
@@ -217,7 +217,7 @@ export class Desktop {
     if (this.items.length) {
       const gap = gapFor(W); const n = this.items.length; const room = W >= WIDE ? W - 434 * aside : W;
       const base = (this.base = Math.max(30, Math.min(phone ? Math.min(62, s.size.x + 4) : s.size.x, (room - 40 - 2 * PAD - gap * (n - 1)) / n)));
-      const away = Math.max(W < WIDE ? aside : 0, fills() ? clamp(Math.max(s.terminal.x, s.files.x), 0, 1) : 0) * (base + 60);
+      const away = Math.max(W < WIDE ? aside : 0, fills() ? clamp(Math.max(...WINDOWS.map((win) => s[win].x)), 0, 1) : 0) * (base + 60);
       let at = middle - (n * base + (n - 1) * gap) / 2; const reach = base * 2.7; const most = settings.swell ? (phone ? 0.42 : 0.6) : 0;
       for (const item of this.items) { const q = this.over === null ? 9 : Math.abs(this.over - at - base / 2) / reach; at += base + gap; item.swell.to = 1 + most * s.swell.to * (q < 1 ? Math.cos((q * Math.PI) / 2) ** 2 : 0); item.swell.step(dt); item.press.step(dt); }
       const width = (this.dockWidth = this.items.reduce((sum, i) => sum + base * i.swell.x, 0) + gap * (n - 1)); let x = middle - width / 2; const bottom = H - Math.max(phone ? 20 : 12, this.safe.bottom) - PAD - 5;
@@ -309,7 +309,7 @@ export class Desktop {
     if (this.model.leaving) return; // main.tsx gave it the colour of the app that opens
     const full = fills() && isWindow(this.model.open) && this.parts.has(this.model.open);
     // The colours of .window and .files in styles.css
-    const color = full ? (this.model.open === 'files' && !this.darkGlass() ? '#fbf6f4' : '#160e20') : edgeOf(this.light.colors['--top']!, this.glass.works ? DIMMED * this.s.apps.to : 0);
+    const color = full ? (this.model.open !== 'terminal' && !this.darkGlass() ? '#fbf6f4' : '#160e20') : edgeOf(this.light.colors['--top']!, this.glass.works ? DIMMED * this.s.apps.to : 0);
     document.documentElement.style.setProperty('--edge', color);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
   }
