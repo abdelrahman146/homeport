@@ -10,8 +10,9 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { type Context, Hono } from 'hono';
 import { ZipFile } from 'yazl';
-import type { Item, Listing, Place, Places } from '../shared/files.ts';
+import { type Item, type Listing, type Place, type Places, showsAs } from '../shared/files.ts';
 import { log } from './log.ts';
+import { isSize, measure, pictureOf } from './previews.ts';
 
 const mac = process.platform === 'darwin';
 const home = path.resolve(os.homedir());
@@ -20,7 +21,7 @@ const run = promisify(execFile);
 
 /** Something the person can understand and do something about. */
 class Refused extends Error {
-  readonly status: 400 | 403 | 404 | 409 | 501 | 507;
+  readonly status: 400 | 403 | 404 | 409 | 415 | 501 | 507;
   constructor(status: Refused['status'], message: string) { super(message); this.status = status; }
 }
 const LOCKED = 'macOS did not allow this. If the Mac asks on its own screen, allow it there and try again. To allow all folders, add node to System Settings → Privacy & Security → Full Disk Access.';
@@ -162,8 +163,8 @@ async function trash(files: string[]) {
 // ---------- downloading
 /** Phones use this to say what they can do with a file. What a browser would run is left out. */
 const TYPES: Record<string, string> = {
-  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', csv: 'text/csv; charset=utf-8', zip: 'application/zip',
-  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav',
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', csv: 'text/csv; charset=utf-8', zip: 'application/zip',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', flac: 'audio/flac', aif: 'audio/aiff', aiff: 'audio/aiff', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg',
 };
 /** Always saved and never shown as a page: a file could hold a page that acts in the name of the admin. */
 const saved = (name: string, type = 'application/octet-stream') => ({
@@ -246,6 +247,26 @@ export function filesApi(may: (c: Context) => 'open' | 'locked' | null) {
   });
   app.get('/places', async (c) => c.json(await places(), 200, { 'Cache-Control': 'no-store' }));
   app.get('/list', async (c) => c.json(await list(whole(c.req.query('path'))), 200, { 'Cache-Control': 'no-store' }));
+
+  /** A picture of a photo, or of the beginning of a film or document. The browser asks each time, so that it shows nothing after signing out. */
+  app.get('/picture', async (c) => {
+    const [file, size] = [whole(c.req.query('path')), c.req.query('size')];
+    const s = await stat(file);
+    if (!isSize(size) || !s.isFile() || !['picture', 'movie', 'pdf'].includes(showsAs(file) ?? '')) throw new Refused(415, 'This cannot be shown.');
+    // A file that only lies in the cloud takes no room here. Showing a folder must not fetch all of it.
+    if (size === 'small' && s.size && !s.blocks) throw new Refused(415, 'This is not on the computer yet.');
+    const headers = { ETag: `"${s.size}-${Math.round(s.mtimeMs)}-${size}"`, 'Cache-Control': 'private, no-cache', 'Content-Security-Policy': "default-src 'none'; sandbox" };
+    if (c.req.header('if-none-match') === headers.ETag) return new Response(null, { status: 304, headers });
+    await (await open(file)).close(); // says what is wrong when it may not be read
+    const picture = await pictureOf(file, s, size, c.req.raw.signal).catch((error: Error) => { if (!c.req.raw.signal.aborted) log.warn('files.picture', { type: path.extname(file), error: error.message.split('\n')[0]!.replaceAll(file, 'the file') }); throw new Refused(415, 'This cannot be shown.'); });
+    return new Response(new Uint8Array(picture), { headers: { ...headers, 'Content-Type': 'image/webp' } });
+  });
+  app.get('/measure', async (c) => {
+    const file = whole(c.req.query('path'));
+    if (showsAs(file) !== 'picture') throw new Refused(415, 'This is not a picture.');
+    await (await open(file)).close();
+    return c.json(await measure(file).catch(() => { throw new Refused(415, 'This cannot be shown.'); }), 200, { 'Cache-Control': 'no-store' });
+  });
 
   app.post('/bundle', async (c) => {
     const files = several((await said(c)).paths);

@@ -10,6 +10,8 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | Who may do what: names, sign-in | `src/server/access.ts` |
 | Files: looking around, changing, downloading, uploading | `src/server/files.ts` |
 | Files: their window, and what is being uploaded | `src/web/Files.tsx`, `src/web/uploads.ts` |
+| Files: making small and viewable copies of pictures | `src/server/previews.ts` |
+| Files: showing one large, and the fingers on it | `src/web/Preview.tsx`, `src/web/Pdf.tsx`, `src/web/zoom.ts` |
 | Terminal: who may in, and the process that holds the shells | `src/server/terminal.ts`, `src/server/terminal-host.ts` |
 | Terminal: its window | `src/web/Terminal.tsx` |
 | What windows share: place, size, moving them | `src/web/window.ts` |
@@ -55,6 +57,10 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 
 * Everything is under `/api/files`, for the admin only. Paths are whole ones, and what the user of the computer may do is the only limit.
 * An upload is the plain body of a request. It is written to a hidden `.homeport-….part` file beside its place, and gets a free name only when all of it has arrived. So nothing is replaced, and an interrupted upload leaves nothing.
+* Large photos, and kinds that browsers do not know, are looked at as copies: `/api/files/picture` makes a WebP in one of three sizes. `sharp` reads the usual kinds, `sips` of macOS the others and the first page of a PDF, `qlmanage` takes a still from a video. The page asks for the original of small and moving pictures, to zoom in, and for videos, music and PDFs. Drawings (SVG) only ever arrive as pictures.
+* These copies are in `run/previews`, under a name made of the path, size and time of the file, so a changed file gets a new one. The oldest go when there are more than 500 MB, and all that nobody looked at for 30 days. The files themselves are only read.
+* Broken files can keep the tools of macOS busy for ever. Each has a time limit, few run at once, and videos wait in a line of their own.
+* PDFs are drawn by `pdf.js` onto a canvas, so nothing inside them can run or reach the page.
 * A download is always an attachment, with a policy that keeps it from running. A page among the files must never act in the name of the admin, and views of files have to respect that too.
 * Folders are packed while they are sent. What could not be read is listed in `Not included.txt`.
 * The Trash is that of macOS, asked through `osascript`. Nothing is deleted for good.

@@ -3,6 +3,7 @@ import { Spring, clamp, lerp } from './motion.ts';
 import { edgeOf, type Light, lightAt } from './scene.ts';
 import { HOURS, type Settings } from './settings.ts';
 import { WALLPAPERS } from './wallpapers.ts';
+import { fills } from './window.ts';
 
 /** What opens as a window. One at a time. */
 const WINDOWS = ['terminal', 'files'] as const;
@@ -216,7 +217,7 @@ export class Desktop {
     if (this.items.length) {
       const gap = gapFor(W); const n = this.items.length; const room = W >= WIDE ? W - 434 * aside : W;
       const base = (this.base = Math.max(30, Math.min(phone ? Math.min(62, s.size.x + 4) : s.size.x, (room - 40 - 2 * PAD - gap * (n - 1)) / n)));
-      const away = Math.max(W < WIDE ? aside : 0, phone ? clamp(Math.max(s.terminal.x, s.files.x), 0, 1) : 0) * (base + 60);
+      const away = Math.max(W < WIDE ? aside : 0, fills() ? clamp(Math.max(s.terminal.x, s.files.x), 0, 1) : 0) * (base + 60);
       let at = middle - (n * base + (n - 1) * gap) / 2; const reach = base * 2.7; const most = settings.swell ? (phone ? 0.42 : 0.6) : 0;
       for (const item of this.items) { const q = this.over === null ? 9 : Math.abs(this.over - at - base / 2) / reach; at += base + gap; item.swell.to = 1 + most * s.swell.to * (q < 1 ? Math.cos((q * Math.PI) / 2) ** 2 : 0); item.swell.step(dt); item.press.step(dt); }
       const width = (this.dockWidth = this.items.reduce((sum, i) => sum + base * i.swell.x, 0) + gap * (n - 1)); let x = middle - width / 2; const bottom = H - Math.max(phone ? 20 : 12, this.safe.bottom) - PAD - 5;
@@ -268,7 +269,7 @@ export class Desktop {
       const size = lerp(0.08, 1, k); const [mx, my] = [lerp(fx, x + w / 2, k), lerp(fy, y + h / 2, k)];
       const resting = !spring.moving && k > 0.99;
       put(el, resting ? 'none' : `translate3d(${(mx - x - w / 2).toFixed(1)}px,${(my - y - h / 2).toFixed(1)}px,0) scale(${size.toFixed(4)})`, clamp(k * 3 - 0.3, 0, 1));
-      if (k > 0.02 && !phone && spring.x > s.settings.x && spring.to >= Math.max(...WINDOWS.map((other) => s[other].to))) panes[4] = { x: mx - (w * size) / 2, y: my - (h * size) / 2, w: w * size, h: h * size, round: 24 * size, tint: 0.3 * clamp(k * 3, 0, 1) };
+      if (k > 0.02 && !fills() && spring.x > s.settings.x && spring.to >= Math.max(...WINDOWS.map((other) => s[other].to))) panes[4] = { x: mx - (w * size) / 2, y: my - (h * size) / 2, w: w * size, h: h * size, round: 24 * size, tint: 0.3 * clamp(k * 3, 0, 1) };
       const now4 = `${win} ${x} ${y} ${w} ${h}`;
       if (k > 0.02 && now4 !== this.windowAt) { this.windowAt = now4; this.stale = true; }
       covered = Math.max(covered, clamp(k * 1.4, 0, 1));
@@ -306,7 +307,7 @@ export class Desktop {
   /** The colour behind the clock of a phone. It changes at once to where the page is going. */
   private paintEdge() {
     if (this.model.leaving) return; // main.tsx gave it the colour of the app that opens
-    const full = this.W < 620 && isWindow(this.model.open) && this.parts.has(this.model.open);
+    const full = fills() && isWindow(this.model.open) && this.parts.has(this.model.open);
     // The colours of .window and .files in styles.css
     const color = full ? (this.model.open === 'files' && !this.darkGlass() ? '#fbf6f4' : '#160e20') : edgeOf(this.light.colors['--top']!, this.glass.works ? DIMMED * this.s.apps.to : 0);
     document.documentElement.style.setProperty('--edge', color);

@@ -3,6 +3,8 @@ import { clamp } from './motion.ts';
 
 const PHONE = 620;
 interface Box { x: number; y: number; w: number; h: number }
+/** Whether a window takes the whole screen: on a phone, also when it is held sideways. */
+export const fills = () => innerWidth < PHONE || innerHeight < 500;
 /** Below the name, above the dock. */
 const area = () => ({ x: 10, y: 48, w: innerWidth - 20, h: innerHeight - 48 - 112 });
 function placed(box: Box | null, full: boolean): Box {
@@ -20,8 +22,8 @@ export function useWindow(frame: RefObject<HTMLElement | null>, open: boolean) {
   const lay = useRef(() => {});
   lay.current = () => {
     const el = frame.current!; const view = window.visualViewport;
-    const small = innerWidth < PHONE;
-    setPhone(small);
+    const small = fills();
+    setPhone(innerWidth < PHONE);
     const b = small ? { x: 0, y: view?.offsetTop ?? 0, w: innerWidth, h: view?.height ?? innerHeight } : placed(box.current, full);
     el.toggleAttribute('data-keyboard', small && b.h < innerHeight - 120);
     Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
@@ -37,7 +39,7 @@ export function useWindow(frame: RefObject<HTMLElement | null>, open: boolean) {
 
   /** Moves the window by its bar, or makes it larger by its corner. */
   const drag = (e: Press<HTMLElement>, what: 'move' | 'size') => {
-    if (phone || full || e.button || (what === 'move' && (e.target as Element).closest('button'))) return;
+    if (fills() || full || e.button || (what === 'move' && (e.target as Element).closest('button'))) return;
     const el: HTMLElement = e.currentTarget; const from = placed(box.current, false); const [x, y] = [e.clientX, e.clientY]; const stop = new AbortController();
     el.setPointerCapture(e.pointerId);
     el.addEventListener('pointermove', (m: PointerEvent) => {
@@ -47,5 +49,5 @@ export function useWindow(frame: RefObject<HTMLElement | null>, open: boolean) {
     }, { signal: stop.signal });
     for (const over of ['pointerup', 'pointercancel']) el.addEventListener(over, () => stop.abort(), { signal: stop.signal });
   };
-  return { phone, full, setFull, drag, bar: { onPointerDown: (e: Press<HTMLElement>) => drag(e, 'move'), onDoubleClick: (e: { target: EventTarget }) => { if (!phone && !(e.target as Element).closest('button')) setFull(!full); } } };
+  return { phone, full, setFull, drag, bar: { onPointerDown: (e: Press<HTMLElement>) => drag(e, 'move'), onDoubleClick: (e: { target: EventTarget }) => { if (!fills() && !(e.target as Element).closest('button')) setFull(!full); } } };
 }

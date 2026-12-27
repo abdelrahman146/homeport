@@ -1,6 +1,8 @@
 import { type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Item, Listing, Place, Places } from '../shared/files.ts';
+import { type Item, type Listing, type Place, type Places, showsAs } from '../shared/files.ts';
+import { Preview, type PreviewActs, Thumb } from './Preview.tsx';
 import { Switch } from './Settings.tsx';
+import { Draw, type Drawn, Picture } from './drawings.tsx';
 import { clamp } from './motion.ts';
 import { hourCycleOf, useSettings } from './settings.ts';
 import { uploads, useUploads } from './uploads.ts';
@@ -56,31 +58,6 @@ function dayOf(ms: number, hourCycle: string) {
 }
 const small = (text: string) => text.replace(/^[TY]/, (c) => c.toLowerCase());
 
-// ---------- pictures
-const DRAWN = {
-  back: 'M12.5 4.5L7 10l5.500 5.500', forward: 'M7.500 4.500L13 10l-5.500 5.500', up: 'M10 13.500V4M6 7.800L10 4l4 3.800M4 13v2.500h12V13', down: 'M10 4v9.500M6 9.700l4 3.800 4-3.800M4 13.500V16h12v-2.500', tick: 'M4.500 10.500l3.500 3.500 7.500-8', close: 'M6 6l8 8M14 6l-8 8',
-  fold: 'M3 6.200A1.700 1.700 0 0 1 4.700 4.500h3l1.700 2h5.900A1.700 1.700 0 0 1 17 8.200v5.600a1.700 1.700 0 0 1-1.700 1.700H4.700A1.700 1.700 0 0 1 3 13.800ZM10 9v4M8 11h4', move: 'M3 6.200A1.700 1.700 0 0 1 4.700 4.500h3l1.700 2h5.900A1.700 1.700 0 0 1 17 8.200v5.600a1.700 1.700 0 0 1-1.700 1.700H4.700A1.700 1.700 0 0 1 3 13.800ZM7.500 11h5M10.500 9l2 2-2 2', open: 'M3 6.200A1.700 1.700 0 0 1 4.700 4.500h3l1.700 2h5.900A1.700 1.700 0 0 1 17 8.200v5.600a1.700 1.700 0 0 1-1.700 1.700H4.700A1.700 1.700 0 0 1 3 13.800Z',
-  terminal: 'M4.500 6l4 4-4 4M10.500 14.500h5', dots: 'M5 10h.01M10 10h.01M15 10h.01', pen: 'M4 16l.8-3.200L13 4.600l2.400 2.400-8.200 8.200ZM11.500 6.100l2.400 2.400', bin: 'M4.500 6h11M8 6V4.300h4V6M6 6l.7 10h6.600L14 6', rows: 'M4 6h12M4 10h12M4 14h12', tiles: 'M4.500 4.500h4v4h-4ZM11.500 4.500h4v4h-4ZM4.500 11.500h4v4h-4ZM11.500 11.500h4v4h-4Z',
-  hide: 'M4.500 7.500L10 13l5.500-5.500', full: 'M11.500 4H16v4.500M8.500 16H4v-4.500', unfull: 'M8.500 4v4.500H4M11.500 16v-4.500H16',
-  home: 'M4 9.500L10 4.500l6 5V16H4Z', desktop: 'M3.500 5h13v8.500h-13ZM8 16h4', documents: 'M6 3.500h5.500L15 7v9.500H6ZM11.500 3.500V7H15', downloads: 'M10 4v9.500M6 9.700l4 3.800 4-3.800M4 13.500V16h12v-2.500', pictures: 'M3.500 5h13v10.500h-13ZM5 14l3.500-4 2.500 2.500 1.500-1.500 2.500 3', movies: 'M3.500 5.500h13v9h-13ZM8.500 8l3.500 2-3.500 2Z',
-  music: 'M8 14.500V5.500l7-1.500v9M8 14.500a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM15 13a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z', cloud: 'M6.500 15a3 3 0 0 1-.3-6 4 4 0 0 1 7.700-.6A3.300 3.300 0 0 1 14 15Z', drive: 'M4 11.500L6 5h8l2 6.500V15H4ZM4 11.500h12M13 13.300h.01', computer: 'M4 11.500L6 5h8l2 6.500V15H4ZM4 11.500h12M13 13.300h.01',
-};
-const Draw = ({ it }: { it: keyof typeof DRAWN }) => <svg viewBox="0 0 20 20" aria-hidden="true" className={it === 'dots' ? 'dots' : undefined}><path d={DRAWN[it]} /></svg>;
-const COLORS: [string, RegExp][] = [
-  ['#3f9793', /^(jpe?g|png|gif|webp|heic|svg|tiff?|raw|dng|psd|ico|avif)$/], ['#8b6fe0', /^(mov|mp4|m4v|mkv|avi|webm)$/], ['#d9669f', /^(mp3|m4a|wav|aac|flac|aiff?|ogg)$/], ['#d9505f', /^pdf$/], ['#4f9455', /^(csv|xlsx?|numbers|tsv)$/],
-  ['#4680d2', /^(docx?|pages|key|pptx?|rtf|odt)$/], ['#a67c3d', /^(zip|gz|tgz|tar|rar|7z|dmg|pkg|iso)$/],
-];
-const Picture = memo(function Picture({ name, folder }: { name: string; folder: boolean }) {
-  if (folder) return <svg className="kind" viewBox="0 0 48 48" aria-hidden="true"><path d="M5 14a4 4 0 0 1 4-4h9a4 4 0 0 1 3 1.400L23.500 14H39a4 4 0 0 1 4 4v14H5Z" fill="#c9602c" /><rect x="5" y="17.500" width="38" height="22" rx="4.200" fill="url(#folder-front)" /></svg>;
-  const ext = /[^.]\.(\w{1,5})$/.exec(name)?.[1]?.toLowerCase() ?? '';
-  return (
-    <svg className="kind" viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M11 9a4 4 0 0 1 4-4h13l9 9v25a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4Z" fill="#fbf6f3" /><path d="M28 5l9 9h-6a3 3 0 0 1-3-3Z" fill="#d9cfd8" />
-      {ext && <><rect x="7" y="23" width={ext.length > 4 ? 29 : 25} height="12.500" rx="3.200" fill={COLORS.find(([, which]) => which.test(ext))?.[0] ?? '#737c91'} /><text x={ext.length > 4 ? 21.5 : 19.5} y={ext.length > 3 ? 31.9 : 32.4} fontSize={ext.length > 3 ? 7.6 : 9} fontWeight="750" textAnchor="middle" fill="#fff">{ext.toUpperCase()}</text></>}
-    </svg>
-  );
-});
-
 // ---------- how the list looks, kept on each device
 type By = 'name' | 'changed' | 'size';
 interface Look { tiles: boolean; by: By; down: boolean; hidden: boolean }
@@ -96,7 +73,7 @@ const inOrder = (items: Item[], { by, down, hidden }: Look) => items.filter((i) 
 const MANY = 1000;
 
 /** What the browser remembers for each step, so that its back button leads through the folders. */
-interface Step { own?: boolean; deep?: number; folder?: string; from?: string }
+interface Step { own?: boolean; deep?: number; folder?: string; from?: string; /** The name of the file that is shown large. */ file?: string }
 const step = () => (history.state ?? {}) as Step;
 const isHere = () => location.hash === '#files';
 
@@ -109,7 +86,7 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
   const { phone, full, setFull, drag, bar } = useWindow(frame, open);
   const [places, setPlaces] = useState<Place[]>([]);
   /** Where this is: a path, or '' for the places to start from, which only a phone shows by themselves. */
-  const [at, setAt] = useState<{ folder: string; from: string | undefined; deep: number }>({ folder: '', from: undefined, deep: 1 });
+  const [at, setAt] = useState<{ folder: string; from: string | undefined; deep: number; file: string | undefined }>({ folder: '', from: undefined, deep: 1, file: undefined });
   const [furthest, setFurthest] = useState(1);
   const [items, setItems] = useState<{ folder: string; all: Item[] } | null>(null);
   const [wrong, setWrong] = useState<string | null>(null);
@@ -133,13 +110,22 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
   now.current = folder;
 
   // ---------- where to
-  const arrive = useCallback(() => { const s = step(); setAt({ folder: s.folder ?? '', from: s.from, deep: s.deep ?? 1 }); setPicked(new Set()); setPicking(false); setAsked(null); setAll(false); }, []);
+  const arrive = useCallback(() => { const s = step(); setAt({ folder: s.folder ?? '', from: s.from, deep: s.deep ?? 1, file: s.file }); setPicked(new Set()); setPicking(false); setAsked(null); setAll(false); }, []);
   const go = useCallback((to: string, instead = false) => {
     const s = step();
     if (to === now.current) { setAsked(null); return; }
-    const next: Step = instead ? { ...s, folder: to, from: undefined } : { own: true, deep: (s.deep ?? 1) + 1, folder: to, from: s.folder ?? '' };
+    const next: Step = instead ? { ...s, folder: to, from: undefined, file: undefined } : { own: true, deep: (s.deep ?? 1) + 1, folder: to, from: s.folder ?? '' };
     history[instead ? 'replaceState' : 'pushState'](next, '', '#files');
     if (!instead) setFurthest(next.deep!);
+    arrive();
+  }, [arrive]);
+  /** Shows a file. Going back from there leads to the folder, however many were looked at in between. */
+  const view = useCallback((name: string) => {
+    const s = step();
+    if (s.file !== undefined) { history.replaceState({ ...s, file: name }, '', '#files'); setAt((old) => ({ ...old, file: name })); return; }
+    const next: Step = { ...s, own: true, deep: (s.deep ?? 1) + 1, folder: now.current, file: name };
+    history.pushState(next, '', '#files');
+    setFurthest(next.deep!);
     arrive();
   }, [arrive]);
   const current = useRef(at.folder);
@@ -196,6 +182,18 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
   }, [open, folder, load]);
   const here = items?.folder === folder ? items.all : null;
   const seen = useMemo(() => (here ? inOrder(here, how) : []), [here, how]);
+  const shows = useMemo(() => seen.filter((i) => !i.folder && i.size > 0 && showsAs(i.name)), [seen]);
+  const large = at.file === undefined ? null : (here?.find((i) => i.name === at.file) ?? null);
+  useEffect(() => { if (open && at.file !== undefined && here && !large) history.back(); }, [open, at.file, here, large]);
+  /** Back in the folder, the keyboard goes on from the file that was shown. */
+  const wasLarge = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const name = wasLarge.current;
+    wasLarge.current = at.file;
+    if (!open || at.file !== undefined || name === undefined) return;
+    const button = [...(scroller.current?.querySelectorAll<HTMLElement>('.what') ?? [])].find((b) => b.dataset.name === name);
+    button?.focus({ preventScroll: true }); button?.scrollIntoView({ block: 'nearest' });
+  }, [open, at.file]);
   const shown = all ? seen : seen.slice(0, MANY);
   const has = here !== null;
   useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = lately.current.get(folder)?.top ?? 0; }, [folder, has]);
@@ -208,7 +206,12 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
   const chosen = seen.filter((i) => picked.has(i.name)).map((i) => i.name);
   const fetchThem = (names: string[]) => { setAsked(null); if (names.length) { setPicking(false); download(pathsOf(names)).then(() => setPicked(new Set()), fail); } };
   /** After a change: says it, and shows the folder as it is now. */
-  const done = (text: string) => { setAsked(null); setPicked(new Set()); setPicking(false); setNote({ text, bad: false }); void load(folder, true); };
+  const done = (text: string, gone: string[] = [], named?: { from: string; to: string }) => {
+    // What is shown large goes on to its new name, or to the next one.
+    if (at.file && named?.from === at.file) { setItems((old) => old && { ...old, all: old.all.map((i) => (i.name === named.from ? { ...i, name: named.to } : i)) }); view(named.to); }
+    if (at.file && gone.includes(at.file)) { const i = shows.findIndex((x) => x.name === at.file); const next = shows[i + 1] ?? shows[i - 1]; setItems((old) => old && { ...old, all: old.all.filter((x) => !gone.includes(x.name)) }); if (i >= 0 && next) view(next.name); else history.back(); }
+    setAsked(null); setPicked(new Set()); setPicking(false); setNote({ text, bad: false }); void load(folder, true);
+  };
   const put = (list: FileList | File[]) => { if (folder) uploads.add([...list], folder); };
   const pick = (name: string, e?: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
     if (e?.shiftKey && anchor.current) {
@@ -223,8 +226,10 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
     click(item: Item, e: MouseEvent) {
       if (picking) { pick(item.name, e); return; }
       const mouse = press.current === 'mouse' && e.detail > 0;
+      // Safari does not do this by itself, and then the space bar would do nothing.
+      if (mouse) (e.currentTarget as HTMLElement).focus({ preventScroll: true });
       if (mouse && (e.metaKey || e.ctrlKey || e.shiftKey || e.detail === 1)) { pick(item.name, e); return; }
-      if (item.folder) go(join(folder, item.name)); else if (mouse) fetchThem([item.name]); else { const b = e.currentTarget.getBoundingClientRect(); menuAt(item, b.left + 60, b.top + b.height / 2); }
+      if (item.folder) go(join(folder, item.name)); else view(item.name);
     },
     menu(item: Item, e: MouseEvent) { e.preventDefault(); const b = e.currentTarget.getBoundingClientRect(); menuAt(item, e.clientX || b.left, e.clientY || b.bottom); },
     get(item: Item) { fetchThem([item.name]); },
@@ -233,7 +238,7 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
   latest.current = act;
   const calls = useMemo<typeof act>(() => ({ click: (i, e) => latest.current.click(i, e), menu: (i, e) => latest.current.menu(i, e), get: (i) => latest.current.get(i) }), []);
   const keys = (e: KeyboardEvent) => {
-    if (asked || !here) return;
+    if (asked || !here || at.file !== undefined) return;
     const on = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.item');
     if (e.key === 'Escape') { setPicked(new Set()); setPicking(false); }
     else if ((e.metaKey || e.ctrlKey) && e.key === 'a') { e.preventDefault(); setPicked(new Set(seen.map((i) => i.name))); }
@@ -262,7 +267,7 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
   const upload = () => chooser.current?.click();
   const placeNow = closest(folder, places);
   const several = picking || chosen.length > 1;
-  const tool = (it: keyof typeof DRAWN, label: string, onClick: (e: MouseEvent) => void, off = false) => <button type="button" className="tool" aria-label={label} title={phone ? undefined : label} disabled={off} onClick={onClick}><Draw it={it} /></button>;
+  const tool = (it: Drawn, label: string, onClick: (e: MouseEvent) => void, off = false) => <button type="button" className="tool" aria-label={label} title={phone ? undefined : label} disabled={off} onClick={onClick}><Draw it={it} /></button>;
   const say = (names: string[]) => (names.length === 1 ? `“${names[0]}”` : things(names.length));
 
   const list = (
@@ -270,17 +275,21 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
       {has && !how.tiles && !phone && seen.length > 0 && (
         <div className="sorts">{([['name', 'Name'], ['changed', 'Changed'], ['size', 'Size']] as const).map(([by, name]) => <button key={by} type="button" aria-pressed={how.by === by} onClick={() => change({ by, down: how.by === by ? !how.down : by !== 'name' })}>{name}{how.by === by && <svg viewBox="0 0 20 20" aria-label={how.down ? 'descending' : 'ascending'}><path d={how.down ? 'M6 8l4 4 4-4' : 'M6 12l4-4 4 4'} /></svg>}</button>)}</div>
       )}
-      <ul className={how.tiles && !phone ? 'tiles' : 'lines-of'}>{shown.map((i) => <Entry key={i.name} item={i} on={picked.has(i.name)} picking={picking} phone={phone} when={dayOf(i.changed, hourCycle)} calls={calls} />)}</ul>
+      <ul className={how.tiles && !phone ? 'tiles' : 'lines-of'}>{shown.map((i) => <Entry key={i.name} item={i} path={join(folder, i.name)} on={picked.has(i.name)} picking={picking} phone={phone} when={dayOf(i.changed, hourCycle)} calls={calls} />)}</ul>
       {seen.length > shown.length && <button type="button" className="quiet more" onClick={() => setAll(true)}>Show all {seen.length} items</button>}
       {!has && !wrong && slow && <p className="empty">Still waiting. The Mac may be asking on its own screen whether this folder may be opened.</p>}
       {!has && wrong && <div className="empty" role="alert"><p>{wrong}</p><button type="button" className="quiet" onClick={() => { setWrong(null); void load(folder); }}>Try again</button></div>}
       {has && !seen.length && <p className="empty">{here.length ? 'Only hidden files are in here.' : `This folder is empty. ${phone ? 'Upload something to it.' : 'Drop files here to upload them.'}`}</p>}
     </div>
   );
+  const said = note && <div role={note.bad ? 'alert' : 'status'} className="said"><span>{note.text}</span><button type="button" onClick={() => setNote(null)}>OK</button></div>;
+  const frameTools = <>{tool(full ? 'unfull' : 'full', full ? 'Make the window smaller' : 'Fill the screen', () => setFull(!full))}{tool('hide', 'Hide the files', onClose)}</>;
+  const acts: PreviewActs = { get: (name) => fetchThem([name]), rename: (item) => setAsked({ what: 'name', item }), move: (name) => setAsked({ what: 'move', names: [name] }), trash: (name) => setAsked({ what: 'trash', names: [name] }), menu: (item, e) => setAsked({ what: 'menu', item, ...spot(e) }) };
   return (
     <section ref={frame} data-part="files" data-panel role="dialog" aria-label="Files" className="window files" inert={!open} onKeyDown={keys} data-over={over || undefined} {...drop}>
       <svg className="defs" aria-hidden="true"><linearGradient id="folder-front" x2="0" y2="1"><stop stopColor="#ffb98f" /><stop offset="1" stopColor="#ff8d50" /></linearGradient></svg>
       <input ref={chooser} type="file" multiple hidden onChange={(e) => { put(e.target.files ?? []); e.target.value = ''; }} />
+      <div className="behind" inert={!!large}>
       {phone ? (
         <>
           <header>{at.folder ? <button type="button" className="upward" onClick={goUp}><Draw it="back" /><bdi>{above.name}</bdi></button> : <span className="upward" />}{at.folder && tool('dots', 'Order and hidden files', (e) => setAsked({ what: 'look', ...spot(e) }))}{tool('hide', 'Hide the files', onClose)}</header>
@@ -295,7 +304,7 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
           {terminal && tool('terminal', 'Open this folder in the terminal', () => onTerminal(folder), !has)}
           {tool('dots', 'Order and hidden files', (e) => setAsked({ what: 'look', ...spot(e) }))}
           <button type="button" className="send strong" disabled={!has} onClick={upload}><Draw it="up" />Upload</button>
-          {tool(full ? 'unfull' : 'full', full ? 'Make the window smaller' : 'Fill the screen', () => setFull(!full))}{tool('hide', 'Hide the files', onClose)}
+          {frameTools}
         </header>
       )}
       {phone && !at.folder ? (
@@ -306,7 +315,7 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
           {list}
         </div>
       )}
-      {note && <div role={note.bad ? 'alert' : 'status'} className="said"><span>{note.text}</span><button type="button" onClick={() => setNote(null)}>OK</button></div>}
+      {!large && said}
       <Sending shown={!!folder} />
       {several ? (
         <footer className={phone ? 'four' : 'chosen'} role="toolbar" aria-label="What to do with the selected ones">
@@ -324,14 +333,16 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
           <button type="button" disabled={!seen.length} onClick={() => { setPicked(new Set()); setPicking(true); }}><Draw it="tick" />Select</button>
         </footer>
       )}
+      </div>
+      {large && <Preview item={large} all={shows} pathOf={(name) => join(folder, name)} amount={amount(large)} place={way.at(-1)?.name ?? 'Files'} phone={phone} open={open} note={said} bar={phone ? {} : bar} tools={frameTools} acts={acts} onGo={view} onBack={() => history.back()} />}
       {!phone && !full && <i className="corner" onPointerDown={(e) => drag(e, 'size')} />}
 
       {asked?.what === 'menu' && (() => {
         const { item } = asked; const names = chosen.length > 1 && picked.has(item.name) ? chosen : [item.name]; const one = names.length === 1;
         return (
           <Sheet label={say(names)} at={phone ? null : asked} onClose={() => setAsked(null)}>
-            {phone && <div className="about"><Picture name={item.name} folder={item.folder} /><span className="name"><b dir="auto">{item.name}</b><small>{[amount(item), small(dayOf(item.changed, hourCycle))].filter(Boolean).join(', ')}</small></span></div>}
-            {one && item.folder && !phone && <button type="button" onClick={() => go(join(folder, item.name))}><Draw it="open" />Open</button>}
+            {phone && <div className="about"><Thumb item={item} path={join(folder, item.name)} /><span className="name"><b dir="auto">{item.name}</b><small>{[amount(item), small(dayOf(item.changed, hourCycle))].filter(Boolean).join(', ')}</small></span></div>}
+            {one && !phone && !large && <button type="button" onClick={() => (item.folder ? go(join(folder, item.name)) : view(item.name))}><Draw it="open" />Open</button>}
             <button type="button" onClick={() => fetchThem(names)}><Draw it="down" />{one && !item.folder ? 'Download' : 'Download as zip'}</button>
             {one && item.folder && terminal && <button type="button" onClick={() => { setAsked(null); onTerminal(join(folder, item.name)); }}><Draw it="terminal" />Open in Terminal</button>}
             {one && <button type="button" onClick={() => setAsked({ what: 'name', item })}><Draw it="pen" />Rename</button>}
@@ -346,25 +357,25 @@ export function Files({ open, terminal, onTerminal, onClose, onSignedOut }: { op
           <div className="setting"><span>Show hidden files</span><Switch on={how.hidden} label="Show hidden files" onChange={() => change({ hidden: !how.hidden })} /></div>
         </Sheet>
       )}
-      {asked?.what === 'name' && <Naming item={asked.item} onClose={() => setAsked(null)} onDone={async (name) => { if (asked.item) await ask('rename', { path: join(folder, asked.item.name), name }); else await ask('folder', { into: folder, name }); done(asked.item ? `Renamed to “${name}”.` : `Created “${name}”.`); }} />}
+      {asked?.what === 'name' && <Naming item={asked.item} onClose={() => setAsked(null)} onDone={async (name) => { if (asked.item) await ask('rename', { path: join(folder, asked.item.name), name }); else await ask('folder', { into: folder, name }); done(asked.item ? `Renamed to “${name}”.` : `Created “${name}”.`, [], asked.item ? { from: asked.item.name, to: name } : undefined); }} />}
       {asked?.what === 'trash' && (
-        <Doing title={`Move ${say(asked.names)} to the Trash?`} does="Move to Trash" onClose={() => setAsked(null)} onDo={async () => { await ask('trash', { paths: pathsOf(asked.names) }); done(`${asked.names.length === 1 ? `“${asked.names[0]}” is` : `${things(asked.names.length)} are`} in the Trash.`); }}>
+        <Doing title={`Move ${say(asked.names)} to the Trash?`} does="Move to Trash" onClose={() => setAsked(null)} onDo={async () => { await ask('trash', { paths: pathsOf(asked.names) }); done(`${asked.names.length === 1 ? `“${asked.names[0]}” is` : `${things(asked.names.length)} are`} in the Trash.`, asked.names); }}>
           <p>{asked.names.length === 1 ? 'It stays' : 'They stay'} in the Trash of the Mac until somebody empties it.</p>
         </Doing>
       )}
-      {asked?.what === 'move' && <Moving what={say(asked.names)} names={asked.names} from={folder} places={places} onClose={() => setAsked(null)} onDo={async (into, name) => { await ask('move', { paths: pathsOf(asked.names), into }); done(`Moved ${say(asked.names)} to “${name}”.`); }} />}
+      {asked?.what === 'move' && <Moving what={say(asked.names)} names={asked.names} from={folder} places={places} onClose={() => setAsked(null)} onDo={async (into, name) => { await ask('move', { paths: pathsOf(asked.names), into }); done(`Moved ${say(asked.names)} to “${name}”.`, asked.names); }} />}
     </section>
   );
 }
 
 interface Calls { click(item: Item, e: MouseEvent): void; menu(item: Item, e: MouseEvent): void; get(item: Item): void }
-const Entry = memo(function Entry({ item, on, picking, phone, when, calls }: { item: Item; on: boolean; picking: boolean; phone: boolean; when: string; calls: Calls }) {
+const Entry = memo(function Entry({ item, path, on, picking, phone, when, calls }: { item: Item; path: string; on: boolean; picking: boolean; phone: boolean; when: string; calls: Calls }) {
   const much = amount(item);
   return (
     <li className="item" data-on={on || undefined} onContextMenu={(e) => calls.menu(item, e)}>
       <button type="button" className="what" data-name={item.name} aria-pressed={picking || on ? on : undefined} onClick={(e) => calls.click(item, e)}>
         {picking && <i className="mark">{on && <Draw it="tick" />}</i>}
-        <Picture name={item.name} folder={item.folder} />
+        <Thumb item={item} path={path} />
         <span className="name"><b dir="auto">{item.name}</b><small>{phone ? [much, small(when)].filter(Boolean).join(', ') : much}</small></span>
         <span className="when">{when}</span><span className="much">{much}</span>
       </button>

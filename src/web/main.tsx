@@ -12,6 +12,7 @@ import type { AppState, AppView, View } from '../shared/types.ts';
 import { SettingsPanel, Switch } from './Settings.tsx';
 import { Desktop, type Model, type Open, type Win, dockRoom, isWindow } from './desktop.ts';
 import { ACCENTS, FONTS, hourCycleOf, settings, useSettings } from './settings.ts';
+import { fills } from './window.ts';
 
 async function send(path: string, json: object = {}) {
   const answer = await fetch(path, { method: 'POST', body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } }).catch(() => { throw new Error('The computer cannot be reached.'); });
@@ -297,7 +298,7 @@ function App() {
               </nav>
               {Terminal && terminal === 'open' && <Terminal open={open === 'terminal'} accent={ACCENTS.find((a) => a.id === chosen.accent)!.color} folder={shellFolder} onClose={() => show(null)} />}
               {Files && files === 'open' && <Files open={open === 'files'} terminal={terminal === 'open'} onTerminal={(folder) => { shellFolder.current = folder; show('terminal'); }} onClose={() => show(null)} onSignedOut={signedOut} />}
-              <nav className="dock" aria-label="Dock" inert={(open === 'settings' && width < 940) || (isWindow(open) && width < 620)}>
+              <nav className="dock" aria-label="Dock" inert={(open === 'settings' && width < 940) || (isWindow(open) && fills())}>
                 {docked.map((a) => <a key={a.id} data-dock={a.id} data-name={a.name} data-state={a.state} aria-label={`${a.name}, ${STATES[a.state].toLowerCase()}`} {...link(a)}><Icon app={a} /><u /></a>)}
                 {windows.map((win) => { const { name: title, icon: Sign } = WINDOWS[win]; return <button key={win} type="button" data-dock={`@${win}`} data-name={title} aria-label={title} aria-expanded={open === win} onClick={() => choose(`@${win}`)}><Sign /></button>; })}
                 {gearFits && <button type="button" data-dock="@settings" data-name="Settings" aria-label="Settings" onClick={() => choose('@settings')}><Gear /></button>}

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import sharp, { type Color, type Sharp } from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Listing, Places } from '../src/shared/files.ts';
 import { freePort, freshHome, until } from './helpers.ts';
@@ -174,5 +175,101 @@ describe('files', () => {
     expect((await post('trash', { paths: [] })).status).toBe(400);
     expect((await post('trash', { paths: [home] })).status).toBe(403);
     expect(fs.existsSync(home)).toBe(true);
+  });
+});
+
+describe('previews', () => {
+  const mac = process.platform === 'darwin';
+  const plain = (width: number, height: number, background: Color = '#c33') => sharp({ create: { width, height, channels: 4, background } });
+  const see = (file: string, size = 'small', headers = {}) => call(`files/picture?${new URLSearchParams({ path: file, size })}`, { headers });
+  const seen = async (file: string, size = 'small') => {
+    const r = await see(file, size);
+    expect([path.basename(file), r.status]).toEqual([path.basename(file), 200]);
+    return sharp(Buffer.from(await r.arrayBuffer()));
+  };
+  const sizeOf = async (picture: Sharp) => { const { width, height, format } = await picture.metadata(); return [width, height, format]; };
+  const colour = async (picture: Sharp) => [...(await picture.ensureAlpha().raw().toBuffer()).subarray(0, 4)];
+  const measured = async (file: string) => (await call(`files/measure?${new URLSearchParams({ path: file })}`)).json();
+  /** A document of one empty page. */
+  const page = (width: number, height: number) => {
+    const parts = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${width} ${height}]>>`];
+    let text = '%PDF-1.4\n'; const starts: number[] = [];
+    parts.forEach((part, i) => { starts.push(text.length); text += `${i + 1} 0 obj${part}endobj\n`; });
+    return `${text}xref\n0 4\n0000000000 65535 f \n${starts.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size 4/Root 1 0 R>>\nstartxref\n${text.length}\n%%EOF`;
+  };
+
+  it('are small copies, the right way up, and leave the file alone', async () => {
+    const original = await plain(1200, 800).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+    const file = put(at('previews', 'turned.jpg'), original);
+    expect(await sizeOf(await seen(file))).toEqual([213, 320, 'webp']);
+    expect(await sizeOf(await seen(file, 'large'))).toEqual([800, 1200, 'webp']);
+    expect(await measured(file)).toEqual({ width: 800, height: 1200 });
+    expect(fs.readFileSync(file).equals(original)).toBe(true);
+    expect(fs.readdirSync(path.dirname(file))).toEqual(['turned.jpg']);
+  });
+  it('are never larger than the picture, and stay clear', async () => {
+    const file = put(at('previews', 'clear.png'), await plain(40, 20, { r: 0, g: 0, b: 0, alpha: 0 }).png().toBuffer());
+    const small = await seen(file);
+    expect(await sizeOf(small)).toEqual([40, 20, 'webp']);
+    expect((await colour(small))[3]).toBe(0);
+  });
+  it('are asked for again only after a change', async () => {
+    const file = put(at('previews', 'changing.png'), await plain(50, 50, '#f00').png().toBuffer());
+    const first = await see(file); const etag = first.headers.get('etag')!;
+    await first.arrayBuffer();
+    expect((await see(file, 'small', { 'if-none-match': etag })).status).toBe(304);
+    put(file, await plain(60, 60, '#00f').png().toBuffer());
+    expect(await sizeOf(await seen(file))).toEqual([60, 60, 'webp']);
+  });
+  it('cannot run what is hidden in a drawing', async () => {
+    const file = put(at('previews', 'drawing.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><script>alert(1)</script><rect width="20" height="10" fill="#00f"/></svg>');
+    const r = await see(file, 'large');
+    expect(r.headers.get('content-type')).toBe('image/webp');
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(r.headers.get('content-security-policy')).toContain('sandbox');
+    const [width, height] = await sizeOf(sharp(Buffer.from(await r.arrayBuffer())));
+    expect(Number(width)).toBeGreaterThan(1000);
+    expect(Number(width) / Number(height)).toBeCloseTo(2, 1);
+  });
+  it('say when there is nothing to see, and are only for the admin', async () => {
+    for (const [name, text] of [['notes.txt', 'x'], ['broken.jpg', 'no picture'], ['empty.png', '']] as const) expect([name, (await see(put(at('previews', name), text))).status]).toEqual([name, 415]);
+    expect((await see(at('previews', 'nowhere.jpg'))).status).toBe(404);
+    expect((await see(at('previews', 'clear.png'), 'huge')).status).toBe(415);
+    for (const what of ['picture', 'measure']) expect((await call(`files/${what}?size=small&path=${encodeURIComponent(at('previews', 'clear.png'))}`, { headers: { cookie: '' } })).status).toBe(401);
+  });
+  it.runIf(mac)('show photos of an iPhone and documents', async () => {
+    const photo = at('previews', 'photo.heic');
+    execFileSync('/usr/bin/sips', ['-s', 'format', 'heic', put(at('previews', 'photo.png'), await plain(900, 600).png().toBuffer()), '--out', photo], { stdio: 'pipe' });
+    expect(await sizeOf(await seen(photo))).toEqual([320, 213, 'webp']);
+    expect(await measured(photo)).toEqual({ width: 900, height: 600 });
+    const paper = await seen(put(at('previews', 'paper.pdf'), page(200, 400)));
+    expect(await sizeOf(paper)).toEqual([160, 320, 'webp']);
+    expect(await colour(paper)).toEqual([255, 255, 255, 255]);
+  });
+  it.runIf(mac)('leave no tool running when Homeport stops', async () => {
+    const script = put(path.join(home, 'stop.mts'), `
+      import fs from 'node:fs';
+      import { pictureOf } from ${JSON.stringify(path.join(root, 'src/server/previews.ts'))};
+      const film = process.argv[2]!;
+      void pictureOf(film, fs.statSync(film), 'small', new AbortController().signal).catch(() => {});
+      setTimeout(() => process.exit(0), 1000);`);
+    const film = put(at('previews', 'broken film.mp4'), Buffer.alloc(9000, 7));
+    execFileSync(process.execPath, ['--import', 'tsx', script, film], { cwd: root, env: { ...process.env, HOMEPORT_HOME: home } });
+    const left = () => execFileSync('/bin/ps', ['-axo', 'command'], { encoding: 'utf8' }).split('\n').filter((line) => line.startsWith('/usr/bin/qlmanage') && line.includes(film));
+    await until(async () => left().length === 0, 'the tool to be gone', 3000);
+  });
+  it('do not fill the disk', async () => {
+    const { tidy } = await import('../src/server/previews.ts');
+    const folder = path.join(paths.run, 'previews');
+    for (const name of fs.readdirSync(folder)) fs.rmSync(path.join(folder, name), { recursive: true });
+    const day = 86_400;
+    put(path.join(folder, 'work-stopped', 'half.png')); fs.utimesSync(path.join(folder, 'work-stopped'), Date.now() / 1000 - 7200, Date.now() / 1000 - 7200);
+    put(path.join(folder, 'work-now', 'half.png'));
+    for (const [name, days] of [['forgotten', 40], ['older', 3], ['old', 2], ['new', 1]] as const) { fs.writeFileSync(path.join(folder, name), Buffer.alloc(1000)); const when = Date.now() / 1000 - days * day; fs.utimesSync(path.join(folder, name), when, when); }
+    await tidy(1e6);
+    expect(fs.readdirSync(folder).sort()).toEqual(['new', 'old', 'older', 'work-now']);
+    fs.rmSync(path.join(folder, 'work-now'), { recursive: true });
+    await tidy(2600);
+    expect(fs.readdirSync(folder).sort()).toEqual(['new', 'old']);
   });
 });

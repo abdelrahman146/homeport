@@ -1,0 +1,29 @@
+import { memo } from 'react';
+
+/** Lines in a square of 20. */
+const DRAWN = {
+  back: 'M12.5 4.5L7 10l5.500 5.500', forward: 'M7.500 4.500L13 10l-5.500 5.500', up: 'M10 13.500V4M6 7.800L10 4l4 3.800M4 13v2.500h12V13', down: 'M10 4v9.500M6 9.700l4 3.800 4-3.800M4 13.500V16h12v-2.500', tick: 'M4.500 10.500l3.500 3.500 7.500-8', close: 'M6 6l8 8M14 6l-8 8',
+  fold: 'M3 6.200A1.700 1.700 0 0 1 4.700 4.500h3l1.700 2h5.900A1.700 1.700 0 0 1 17 8.200v5.600a1.700 1.700 0 0 1-1.700 1.700H4.700A1.700 1.700 0 0 1 3 13.800ZM10 9v4M8 11h4', move: 'M3 6.200A1.700 1.700 0 0 1 4.700 4.500h3l1.700 2h5.900A1.700 1.700 0 0 1 17 8.200v5.600a1.700 1.700 0 0 1-1.700 1.700H4.700A1.700 1.700 0 0 1 3 13.800ZM7.500 11h5M10.500 9l2 2-2 2', open: 'M3 6.200A1.700 1.700 0 0 1 4.700 4.500h3l1.700 2h5.900A1.700 1.700 0 0 1 17 8.200v5.600a1.700 1.700 0 0 1-1.700 1.700H4.700A1.700 1.700 0 0 1 3 13.800Z',
+  terminal: 'M4.500 6l4 4-4 4M10.500 14.500h5', dots: 'M5 10h.01M10 10h.01M15 10h.01', pen: 'M4 16l.8-3.200L13 4.600l2.400 2.400-8.200 8.200ZM11.500 6.100l2.400 2.400', bin: 'M4.500 6h11M8 6V4.300h4V6M6 6l.7 10h6.600L14 6', rows: 'M4 6h12M4 10h12M4 14h12', tiles: 'M4.500 4.500h4v4h-4ZM11.500 4.500h4v4h-4ZM4.500 11.500h4v4h-4ZM11.500 11.500h4v4h-4Z',
+  hide: 'M4.500 7.500L10 13l5.500-5.500', full: 'M11.500 4H16v4.500M8.500 16H4v-4.500', unfull: 'M8.500 4v4.500H4M11.500 16v-4.500H16',
+  home: 'M4 9.500L10 4.500l6 5V16H4Z', desktop: 'M3.500 5h13v8.500h-13ZM8 16h4', documents: 'M6 3.500h5.500L15 7v9.500H6ZM11.500 3.500V7H15', downloads: 'M10 4v9.500M6 9.700l4 3.800 4-3.800M4 13.500V16h12v-2.500', pictures: 'M3.500 5h13v10.500h-13ZM5 14l3.500-4 2.500 2.500 1.500-1.500 2.500 3', movies: 'M3.500 5.500h13v9h-13ZM8.500 8l3.500 2-3.500 2Z',
+  less: 'M5 10h10', more: 'M5 10h10M10 5v10', play: 'M6.500 4.500l9 5.500-9 5.500Z', pause: 'M7 5v10M13 5v10', sound: 'M4 8v4h2.500L10 15V5L6.500 8ZM13 7.500a3.500 3.500 0 0 1 0 5M15 5.500a6.300 6.300 0 0 1 0 9', silent: 'M4 8v4h2.500L10 15V5L6.500 8ZM13 8l4 4M17 8l-4 4',
+  music: 'M8 14.500V5.500l7-1.500v9M8 14.500a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM15 13a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z', cloud: 'M6.500 15a3 3 0 0 1-.3-6 4 4 0 0 1 7.700-.6A3.300 3.300 0 0 1 14 15Z', drive: 'M4 11.500L6 5h8l2 6.500V15H4ZM4 11.500h12M13 13.300h.01', computer: 'M4 11.500L6 5h8l2 6.500V15H4ZM4 11.500h12M13 13.300h.01',
+};
+export type Drawn = keyof typeof DRAWN;
+export const Draw = ({ it }: { it: Drawn }) => <svg viewBox="0 0 20 20" aria-hidden="true" className={it === 'dots' ? 'dots' : undefined}><path d={DRAWN[it]} /></svg>;
+const COLORS: [string, RegExp][] = [
+  ['#3f9793', /^(jpe?g|png|gif|webp|heic|svg|tiff?|raw|dng|psd|ico|avif)$/], ['#8b6fe0', /^(mov|mp4|m4v|mkv|avi|webm)$/], ['#d9669f', /^(mp3|m4a|wav|aac|flac|aiff?|ogg)$/], ['#d9505f', /^pdf$/], ['#4f9455', /^(csv|xlsx?|numbers|tsv)$/],
+  ['#4680d2', /^(docx?|pages|key|pptx?|rtf|odt)$/], ['#a67c3d', /^(zip|gz|tgz|tar|rar|7z|dmg|pkg|iso)$/],
+];
+/** A folder, or a sheet with the end of the name on it. The colour of folders is defined in Files.tsx. */
+export const Picture = memo(function Picture({ name, folder }: { name: string; folder: boolean }) {
+  if (folder) return <svg className="kind" viewBox="0 0 48 48" aria-hidden="true"><path d="M5 14a4 4 0 0 1 4-4h9a4 4 0 0 1 3 1.400L23.500 14H39a4 4 0 0 1 4 4v14H5Z" fill="#c9602c" /><rect x="5" y="17.500" width="38" height="22" rx="4.200" fill="url(#folder-front)" /></svg>;
+  const ext = /[^.]\.(\w{1,5})$/.exec(name)?.[1]?.toLowerCase() ?? '';
+  return (
+    <svg className="kind" viewBox="0 0 48 48" aria-hidden="true">
+      <path d="M11 9a4 4 0 0 1 4-4h13l9 9v25a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4Z" fill="#fbf6f3" /><path d="M28 5l9 9h-6a3 3 0 0 1-3-3Z" fill="#d9cfd8" />
+      {ext && <><rect x="7" y="23" width={ext.length > 4 ? 29 : 25} height="12.500" rx="3.200" fill={COLORS.find(([, which]) => which.test(ext))?.[0] ?? '#737c91'} /><text x={ext.length > 4 ? 21.5 : 19.5} y={ext.length > 3 ? 31.9 : 32.4} fontSize={ext.length > 3 ? 7.6 : 9} fontWeight="750" textAnchor="middle" fill="#fff">{ext.toUpperCase()}</text></>}
+    </svg>
+  );
+});

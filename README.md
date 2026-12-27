@@ -99,6 +99,7 @@ files: true
 
 This puts the folders of your Mac into the dock, as far as the user Homeport runs as may see them.
 
+- **Look at it first.** Photos, videos, music and PDFs open right there, on a phone as well: swipe to the next one, pinch to zoom. Also shown are HEIC, TIFF, Photoshop and the RAW files of most cameras. Your browser has to know the video, so MP4 and MOV work and MKV and AVI do not. In a PDF you cannot select text or follow links.
 - **Download** a file, or a whole folder and several files at once as a zip. An interrupted download of a file can go on where it stopped.
 - **Upload** as many files as you like, of any size. On a computer you can drop them into the window. Nothing is ever replaced: a second `Photo.jpg` becomes `Photo 2.jpg`. A phone has to stay on this page until the upload is done.
 - **Tidy up.** Make folders, rename and move. What you delete goes to the Trash of the Mac and stays there until you empty it.
