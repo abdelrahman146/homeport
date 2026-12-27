@@ -1,5 +1,6 @@
 import { type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type Item, type Listing, type Place, type Places, showsAs } from '../shared/files.ts';
+import { isText } from '../shared/languages.ts';
 import { isNote } from '../shared/notes.ts';
 import { Preview, type PreviewActs, Thumb } from './Preview.tsx';
 import { Switch } from './Settings.tsx';
@@ -73,7 +74,7 @@ const isHere = () => location.hash === '#files';
 
 type Asked = { what: 'menu'; item: Item; x: number; y: number } | { what: 'look'; x: number; y: number } | { what: 'name'; item: Item | null } | { what: 'trash'; names: string[] } | { what: 'move'; names: string[] };
 
-export function Files({ open, terminal, onTerminal, onNote, onClose, onSignedOut }: { open: boolean; terminal: boolean; onTerminal: (folder: string) => void; /** Opens a Markdown file in the notes, when they are turned on. */ onNote: ((path: string) => void) | null; onClose: () => void; onSignedOut: () => void }) {
+export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onSignedOut }: { open: boolean; terminal: boolean; onTerminal: (folder: string) => void; /** Opens a Markdown file in the notes, when they are turned on. */ onNote: ((path: string) => void) | null; /** Opens a text or a whole folder in Code, when that is turned on. */ onCode: ((path: string, folder: boolean) => void) | null; onClose: () => void; onSignedOut: () => void }) {
   const { clock } = useSettings();
   const hourCycle = useMemo(() => hourCycleOf(clock), [clock]);
   const frame = useRef<HTMLElement>(null);
@@ -216,7 +217,7 @@ export function Files({ open, terminal, onTerminal, onNote, onClose, onSignedOut
     setPicked((old) => { if (!picking && !e?.metaKey && !e?.ctrlKey) return new Set([name]); const next = new Set(old); if (!next.delete(name)) next.add(name); return next; });
   };
   const menuAt = (item: Item, x: number, y: number) => { if (!picked.has(item.name)) { setPicked(phone ? new Set() : new Set([item.name])); anchor.current = item.name; } setAsked({ what: 'menu', item, x, y }); };
-  const openFile = (item: Item) => { if (onNote && isNote(item.name)) onNote(join(folder, item.name)); else view(item.name); };
+  const openFile = (item: Item) => { if (onNote && isNote(item.name)) onNote(join(folder, item.name)); else if (onCode && isText(item.name)) onCode(join(folder, item.name), false); else view(item.name); };
   const act = {
     click(item: Item, e: MouseEvent) {
       if (picking) { pick(item.name, e); return; }
@@ -338,6 +339,7 @@ export function Files({ open, terminal, onTerminal, onNote, onClose, onSignedOut
           <Sheet label={say(names)} at={phone ? null : asked} onClose={() => setAsked(null)}>
             {phone && <div className="about"><Thumb item={item} path={join(folder, item.name)} /><span className="name"><b dir="auto">{item.name}</b><small>{[amount(item), small(dayOf(item.changed, hourCycle))].filter(Boolean).join(', ')}</small></span></div>}
             {one && !phone && !large && <button type="button" onClick={() => (item.folder ? go(join(folder, item.name)) : openFile(item))}><Draw it={item.folder ? 'open' : onNote && isNote(item.name) ? 'sheet' : 'open'} />{!item.folder && onNote && isNote(item.name) ? 'Open in Notes' : 'Open'}</button>}
+            {one && onCode && (item.folder || isNote(item.name)) && <button type="button" onClick={() => { setAsked(null); onCode(join(folder, item.name), item.folder); }}><Draw it="code" />Open in Code</button>}
             <button type="button" onClick={() => fetchThem(names)}><Draw it="down" />{one && !item.folder ? 'Download' : 'Download as zip'}</button>
             {one && item.folder && terminal && <button type="button" onClick={() => { setAsked(null); onTerminal(join(folder, item.name)); }}><Draw it="terminal" />Open in Terminal</button>}
             {one && <button type="button" onClick={() => setAsked({ what: 'name', item })}><Draw it="pen" />Rename</button>}

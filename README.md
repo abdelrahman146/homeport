@@ -27,6 +27,7 @@ your phone → Tailscale (https) → nginx ─┬─ /              the dashboar
 - **Feels like an operating system.** A glass dock, gestures, a control centre, and seven moving backgrounds whose light follows your day.
 - **Your files, if you want them.** Look around in the folders of your Mac, download and upload, from the sofa or from the train.
 - **Notes, if you want them.** Write on the laptop, go on writing on the phone. They stay plain Markdown files on your Mac.
+- **Code, if you want it.** Read projects, make small fixes, run them and their tests, from the sofa as well. Everything runs on your Mac.
 - **A terminal, if you want one.** The command line of your Mac in a window or on your phone, with shells that go on when you close it.
 - **Works on a phone.** Add it to the home screen, and it opens like an app.
 - **Yours to name.** Your own name, your own logo.
@@ -81,7 +82,7 @@ apps:
 
 Only `name` and `port` are needed for an app. If there is a mistake in the file, Homeport goes on with the last good version and tells you the line, in `homeport status` and to the admin on the dashboard.
 
-`files: true` adds [your files](#files), `notes: true` adds [notes](#notes), and `terminal: true` adds [a terminal](#the-terminal).
+`files: true` adds [your files](#files), `notes: true` adds [notes](#notes), `code: true` adds [code](#code), and `terminal: true` adds [a terminal](#the-terminal).
 
 `hosts` lists more names this computer may be reached by. Those from Tailscale are known already. Rules of your own for nginx go into `~/homeport/nginx/extra/*.conf`.
 
@@ -127,6 +128,25 @@ With `files: true`, Markdown files in other folders open here too. The first tim
 
 Only the admin can open the notes.
 
+## Code
+
+```yaml
+code: true
+```
+
+- **Projects** live in the folder `Projects` of your home folder, and you can open a folder from anywhere else. A new one in TypeScript, Go or Python begins with a first file that runs and a first test.
+- **Scripts** are single files in `Projects/Scripts`, in any of eleven languages. Write one and press Run. The language has to be installed on the Mac; Homeport says when it is not.
+- **Run** knows the scripts of `package.json`, the targets of a `Makefile`, and how Go, Rust and Python projects are run and tested. It saves your files first. What you start goes on when you close the page, and its result waits for you. A place like `src/tides.ts:12` in the result opens that line.
+- **Changes** since the last commit are marked beside the lines, and shown with old and new lines together.
+- **Saving** is up to you: with the button or ⌘S. An orange dot marks what is not saved, and it is still there after you close the page. When a file was changed somewhere else meanwhile, you are asked which one to keep.
+- **Find** files and words in the whole project with ⌘P.
+- **On a phone** a file opens for reading. Edit brings the keyboard, with a row of the signs that code needs.
+
+With `files: true`, texts such as `.yml`, `.json` and `.txt` open here from the files, and so does every folder with "Open in Code".
+
+> [!WARNING]
+> What you run here can do everything your user can. Only the admin can open it, and it is off until you turn it on.
+
 ## The terminal
 
 ```yaml
@@ -157,7 +177,7 @@ The settings hold the background and its light, the theme, an accent colour, eig
 
 - Homeport only listens on `127.0.0.1`, so other devices get in through Tailscale alone. Let your apps listen there too, and not on `0.0.0.0`.
 - Everybody who can reach that address in your tailnet can see the dashboard and open the apps. Starting and stopping them needs the admin password. If an app has to be private, it needs a sign-in of its own.
-- Only add apps you trust. They share one address, so the code of an app could use your admin sign-in while you are signed in, and with it your files, your notes and the terminal.
+- Only add apps you trust. They share one address, so the code of an app could use your admin sign-in while you are signed in, and with it your files, your notes, your code and the terminal.
 
 ## Commands
 

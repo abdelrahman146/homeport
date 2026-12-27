@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clamp } from './motion.ts';
 
 /** What the windows with files and notes have in common. */
@@ -43,4 +43,14 @@ export function Doing({ title, does, off, children, onClose, onDo }: { title: st
       </form>
     </dialog>
   );
+}
+
+/** A line with the words that were looked for. */
+export const Marked = ({ line, marks }: { line: string; marks: [number, number][] }) => { let at = 0; const out: ReactNode[] = []; for (const [from, to] of marks) { out.push(line.slice(at, from), <mark key={from}>{line.slice(from, to)}</mark>); at = to; } return <>{out}{line.slice(at)}</>; };
+
+/** Asks for a name. `upTo` is how much of the one before is chosen, to be written over. */
+export function Naming({ title, does, value, upTo, onClose, onDone }: { title: string; does: string; value: string; upTo?: number; onClose: () => void; onDone: (name: string) => Promise<void> }) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { input.current!.focus(); input.current!.setSelectionRange(0, upTo ?? value.length); }, [upTo, value]);
+  return <Doing title={title} does={does} onClose={onClose} onDo={async () => { const name = input.current!.value.trim(); if (value && name === value) onClose(); else await onDone(name); }}><label>Name<input ref={input} defaultValue={value} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} dir="auto" required /></label></Doing>;
 }

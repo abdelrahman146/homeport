@@ -53,6 +53,10 @@ admin:
 # Notes to write and read on every device, kept as Markdown files in Documents/Notes. Only the admin can open them.
 # notes: true
 
+# Projects and scripts, to read, edit and run on this computer. It can do everything you can do on this computer. Only
+# the admin can open it.
+# code: true
+
 # Each app is served at /apps/<its key>/. For example:
 #
 #   recipes:

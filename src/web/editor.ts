@@ -1,15 +1,15 @@
 import { type CompletionContext, autocompletion, completionKeymap, completionStatus, startCompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore, undo } from '@codemirror/commands';
 import { insertNewlineContinueMarkup, markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { HighlightStyle, indentUnit, syntaxHighlighting, syntaxTree } from '@codemirror/language';
+import { indentUnit, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
-import { SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, search, searchKeymap, setSearchQuery } from '@codemirror/search';
-import { Annotation, ChangeSet, Compartment, EditorSelection, EditorState, Facet, Prec, type Range, StateEffect, StateField } from '@codemirror/state';
-import { Decoration, type DecorationSet, EditorView, type Panel, ViewPlugin, type ViewUpdate, WidgetType, keymap, placeholder } from '@codemirror/view';
+import { search, searchKeymap } from '@codemirror/search';
+import { ChangeSet, Compartment, EditorSelection, EditorState, Facet, Prec, type Range, StateEffect, StateField } from '@codemirror/state';
+import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType, keymap, placeholder } from '@codemirror/view';
 import type { SyntaxNode, SyntaxNodeRef } from '@lezer/common';
-import { tags as t } from '@lezer/highlight';
 import type { MarkdownConfig, MarkdownParser } from '@lezer/markdown';
 import { type Link, isAway } from '../shared/notes.ts';
+import { changeTo, colours, finderPanel, outside } from './writing.ts';
 
 /** What the editor asks the window around it. */
 export interface Around {
@@ -43,13 +43,6 @@ const Named: MarkdownConfig = {
 };
 const parser = markdown({ base: markdownLanguage, extensions: [Named], codeLanguages: languages, completeHTMLTags: false, pasteURLAsLink: true });
 const inline = (markdownLanguage.parser as MarkdownParser).configure([Named]);
-
-const colours = HighlightStyle.define([
-  { tag: t.strong, class: 't-strong' }, { tag: t.emphasis, class: 't-em' }, { tag: t.strikethrough, class: 't-gone' },
-  { tag: [t.processingInstruction, t.contentSeparator, t.url, t.labelName], class: 't-mark' }, { tag: [t.comment, t.meta], class: 't-comment' },
-  { tag: [t.keyword, t.operatorKeyword, t.modifier, t.tagName, t.definitionKeyword], class: 't-key' }, { tag: [t.string, t.special(t.string), t.regexp, t.inserted], class: 't-string' },
-  { tag: [t.number, t.bool, t.null, t.atom, t.deleted], class: 't-number' }, { tag: [t.function(t.variableName), t.function(t.propertyName), t.propertyName, t.macroName], class: 't-name' }, { tag: [t.typeName, t.className, t.namespace, t.attributeName], class: 't-type' },
-]);
 
 // ---------- which way a line runs
 const ARABIC = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/g; const LETTER = /\p{L}/gu;
@@ -266,23 +259,6 @@ function dress(view: EditorView, around: Around) {
   return { all: Decoration.set([...out, ...whole], true), whole: Decoration.set(whole, true) };
 }
 
-// ---------- looking for words in this text
-function finderPanel(view: EditorView): Panel {
-  const dom = document.createElement('div'); dom.className = 'seek';
-  const input = Object.assign(document.createElement('input'), { type: 'search', placeholder: 'Find in this note', value: getSearchQuery(view.state).search }); input.setAttribute('main-field', 'true'); input.setAttribute('aria-label', 'Find in this note');
-  const act = (label: string, path: string, run: (view: EditorView) => boolean) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'tool'; b.setAttribute('aria-label', label); b.innerHTML = `<svg viewBox="0 0 20 20"><path d="${path}"/></svg>`; b.onclick = () => { run(view); }; return b; };
-  input.oninput = () => {
-    const query = new SearchQuery({ search: input.value, literal: true }); const { state } = view;
-    // From where the cursor is, so that one more letter stays at the same place, and then from the top.
-    const next = (from: number) => { const step = query.getCursor(state, from).next(); return step.done ? null : step.value; };
-    const found = query.valid ? next(state.selection.main.from) ?? next(0) : null;
-    view.dispatch({ effects: setSearchQuery.of(query), ...(found && { selection: { anchor: found.from, head: found.to }, scrollIntoView: true, userEvent: 'select.search' }) });
-  };
-  input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); (e.shiftKey ? findPrevious : findNext)(view); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSearchPanel(view); view.focus(); } };
-  dom.append(input, act('Previous', 'M5 12l5-5 5 5', findPrevious), act('Next', 'M5 8l5 5 5-5', findNext), act('Close', 'M6 6l8 8M14 6l-8 8', (v) => { v.focus(); return closeSearchPanel(v); }));
-  return { dom, top: true, mount: () => input.select() };
-}
-
 // ---------- writing
 const lineOf = (state: EditorState) => { const { from, to } = state.selection.main; const out = []; for (let at = from; at <= to;) { const l = state.doc.lineAt(at); out.push(l); at = l.to + 1; } return out; };
 const inside = (state: EditorState, what: RegExp) => { for (let n: SyntaxNode | null = syntaxTree(state).resolveInner(state.selection.main.head, -1); n; n = n.parent) if (what.test(n.name)) return true; return false; };
@@ -317,7 +293,6 @@ export const write = {
 };
 const tab = (view: EditorView) => { if (inside(view.state, /^ListItem$/)) return indentMore(view); if (inside(view.state, /Code$/)) view.dispatch(view.state.replaceSelection('  '), { userEvent: 'input' }); return true; };
 
-const outside = Annotation.define<boolean>();
 const mode = new Compartment();
 const modeOf = (on: boolean) => [reading.of(on), EditorState.readOnly.of(on), EditorView.editable.of(!on), EditorView.contentAttributes.of(on ? { tabindex: '0', 'aria-label': 'Note' } : { 'aria-label': 'Note', spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' })];
 
@@ -360,7 +335,7 @@ export class Editor {
     const files = (data: DataTransfer | null) => [...(data?.files ?? [])].filter((f) => f.type.startsWith('image/'));
     return [
       mode.of(modeOf(on)), focused, EditorView.focusChangeEffect.of((_, now) => setFocus.of(now)), tables, looks, parser, syntaxHighlighting(colours),
-      history(), indentUnit.of('    '), EditorView.lineWrapping, EditorView.perLineTextDirection.of(true), search({ createPanel: finderPanel, top: true }),
+      history(), indentUnit.of('    '), EditorView.lineWrapping, EditorView.perLineTextDirection.of(true), search({ createPanel: finderPanel('Find in this note'), top: true }),
       placeholder('Write here. Type [[ to link another note.'),
       autocompletion({ icons: false, override: [(cx: CompletionContext) => { const before = cx.matchBefore(/\[\[[^[\]\n|]*/); return before && { from: before.from + 2, options: calls.names().map((n) => ({ label: n.label, ...(n.detail && { detail: n.detail }), apply: (view, _, from, to) => { const closed = view.state.sliceDoc(to, to + 2) === ']]'; const name = n.apply ?? n.label; view.dispatch({ changes: { from, to, insert: name + (closed ? '' : ']]') }, selection: { anchor: from + name.length + 2 }, userEvent: 'input.complete' }); } })), validFor: /^[^[\]\n|]*$/ }; }] }),
       Prec.highest(keymap.of([{ key: 'Enter', run: enter }])),
@@ -388,14 +363,7 @@ export class Editor {
   /** Shows another note, with nothing to undo from the one before. */
   show(text: string, on: boolean) { this.view.setState(EditorState.create({ doc: text, extensions: this.extensions(on) })); }
   get text() { return this.view.state.doc.toString(); }
-  /** Only what differs is changed, so that the cursor stays where it is. */
-  replace(text: string) {
-    const now = this.text; if (now === text) return;
-    let [a, b] = [0, 0]; const most = Math.min(now.length, text.length);
-    while (a < most && now[a] === text[a]) a++;
-    while (b < most - a && now[now.length - 1 - b] === text[text.length - 1 - b]) b++;
-    this.view.dispatch({ changes: { from: a, to: now.length - b, insert: text.slice(a, text.length - b) }, annotations: outside.of(true) });
-  }
+  replace(text: string) { const changes = changeTo(this.view.state.doc, text); if (changes) this.view.dispatch({ changes, annotations: outside.of(true) }); }
   setReading(on: boolean) { if (this.view.state.facet(reading) !== on) this.view.dispatch({ effects: mode.reconfigure(modeOf(on)) }); }
   /** Other notes came or went, so links may look different. */
   refresh() { this.view.dispatch({ effects: again.of(null) }); }

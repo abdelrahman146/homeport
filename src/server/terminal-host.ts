@@ -1,4 +1,5 @@
 // Holds the terminals, in a process of its own: they go on when nobody is looking, and when Homeport is restarted or updated.
+// The commands that Code runs are held in the same way, by a second process of this kind.
 // It listens on a socket file that only this user can open. Who may come in is decided by terminal.ts.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -10,6 +11,8 @@ import type { IPty } from 'node-pty';
 import type { Terminal as Screen } from '@xterm/headless';
 import type { SerializeAddon } from '@xterm/addon-serialize';
 import { type WebSocket, WebSocketServer } from 'ws';
+import { type Run, summaryOf } from '../shared/code.ts';
+import { quoted } from '../shared/languages.ts';
 import { BACKGROUND, FOREGROUND, type FromTerminal, HISTORY, type ToTerminal } from '../shared/terminal.ts';
 
 const need = createRequire(import.meta.url);
@@ -20,12 +23,14 @@ const { Unicode11Addon } = need('@xterm/addon-unicode11') as typeof import('@xte
 
 const file = process.argv[2]!;
 const MOST = 24;
+/** So many commands that ended are still remembered, with what they said. */
+const ENDED = 30;
 /** Characters on their way to a page before it is considered behind, and output waiting here before the program has to wait. */
 const BEHIND = 600_000;
 const WAITING = 2_000_000;
 
 interface Page { socket: WebSocket; shows: Shell | null; /** What comes while the screen is being taken. */ held: string[] | null; open: number; behind: boolean; alive: boolean }
-interface Shell { id: string; pty: IPty; name: string; title: string; screen: Screen; picture: SerializeAddon; cols: number; rows: number; next: string; timer: NodeJS.Timeout | null; waiting: number; began: number; ending: boolean }
+interface Shell { id: string; pty: IPty; name: string; title: string; screen: Screen; picture: SerializeAddon; cols: number; rows: number; next: string; timer: NodeJS.Timeout | null; waiting: number; began: number; ending: boolean; run: Run | null; /** What the setup of the shell says before the command itself begins. Nobody wants to see that. */ before: string | null; /** Begins once this has ended. */ then: (() => void) | null }
 const shells = new Map<string, Shell>();
 const pages = new Set<Page>();
 
@@ -45,7 +50,8 @@ const surroundings = () => ({
 });
 
 const send = (page: Page, message: FromTerminal) => { if (page.socket.readyState === 1) page.socket.send(JSON.stringify(message)); };
-const tellTabs = () => { const tabs = [...shells.values()].map(({ id, title }) => ({ id, title })); for (const page of pages) send(page, { is: 'tabs', tabs }); };
+const tellTabs = () => { const tabs = [...shells.values()].filter((s) => !s.run).map(({ id, title }) => ({ id, title })); for (const page of pages) send(page, { is: 'tabs', tabs }); };
+const tellRuns = () => { const runs = [...shells.values()].flatMap((s) => s.run ?? []); for (const page of pages) send(page, { is: 'runs', runs }); };
 const size = (n: unknown, most: number) => Math.max(2, Math.min(most, Math.floor(Number(n)) || 2));
 
 function sendText(page: Page, text: string) {
@@ -84,22 +90,25 @@ function resize(shell: Shell, cols: number, rows: number, by: Page) {
   if (shell.cols === cols && shell.rows === rows) return;
   flush(shell);
   shell.cols = cols; shell.rows = rows;
-  try { shell.pty.resize(cols, rows); } catch { /* it is just ending */ }
+  if (!shell.run?.ended) try { shell.pty.resize(cols, rows); } catch { /* it is just ending */ }
   shell.screen.resize(cols, rows);
   for (const page of pages) if (page !== by && page.shows === shell) send(page, { is: 'size', cols, rows });
 }
 
-function open(cols: number, rows: number, folder = homedir) {
-  if (shells.size >= MOST) throw new Error(`There are already ${MOST} terminals. Close one first.`);
+/** Written by the shell when its setup is done and the command begins. */
+const GO = '\x1b]7770;go\x07';
+/** Opens a terminal, or runs one command in it when there is a `run`. */
+function open(cols: number, rows: number, folder = homedir, run: Run | null = null) {
+  if ([...shells.values()].filter((s) => !s.run?.ended).length >= MOST) throw new Error(run ? `${MOST} commands are already running. Stop one first.` : `There are already ${MOST} terminals. Close one first.`);
   if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error('This folder is not there any more.');
   allowHelper();
-  const child = pty.spawn(program, ['-l'], { name: 'xterm-256color', cols, rows, cwd: folder, env: surroundings() });
+  const child = pty.spawn(program, run ? ['-l', '-i', '-c', `cd ${quoted(folder)} && printf '\\033]7770;go\\007'; ${run.command}`] : ['-l'], { name: 'xterm-256color', cols, rows, cwd: folder, env: surroundings() });
   const screen = new Terminal({ cols, rows, scrollback: HISTORY, allowProposedApi: true });
   const picture = new Serialize();
   screen.loadAddon(picture as never);
   screen.loadAddon(new Unicode11Addon() as never);
   screen.unicode.activeVersion = '11';
-  const shell: Shell = { id: randomUUID(), pty: child, name: base, title: base, screen, picture, cols, rows, next: '', timer: null, waiting: 0, began: Date.now(), ending: false };
+  const shell: Shell = { id: run?.id ?? randomUUID(), pty: child, name: base, title: base, screen, picture, cols, rows, next: '', timer: null, waiting: 0, began: Date.now(), ending: false, run, before: run && '', then: null };
   shells.set(shell.id, shell);
   // Programs ask the terminal what it can do. It is answered here, once, however many pages are looking.
   screen.onData((answer) => child.write(answer));
@@ -107,9 +116,25 @@ function open(cols: number, rows: number, folder = homedir) {
   color(10, FOREGROUND); color(11, BACKGROUND);
   // Many shells write "name@computer: folder" there; only the folder is worth the room.
   screen.onTitleChange((title) => { const short = title.replace(/^[^\s@]+@[^\s:]+:\s*/, '').trim().slice(0, 80) || base; if (short !== shell.title) { shell.title = short; tellTabs(); } });
-  child.onData((text) => { shell.next += text; if (shell.next.length > 60_000) flush(shell); else shell.timer ??= setTimeout(() => flush(shell), 4); });
+  child.onData((text) => {
+    if (shell.before !== null) {
+      shell.before += text;
+      const at = shell.before.indexOf(GO);
+      if (at < 0) return;
+      text = shell.before.slice(at + GO.length);
+      shell.before = null;
+      run!.began = Date.now();
+      tellRuns();
+    }
+    shell.next += text; if (shell.next.length > 60_000) flush(shell); else shell.timer ??= setTimeout(() => flush(shell), 4);
+  });
+  // A setup that asks something, or takes long, has to be seen after all.
+  const show = () => { if (shell.before !== null) { shell.next += shell.before; shell.before = null; flush(shell); } };
+  if (run) setTimeout(show, 10_000).unref();
   child.onExit(({ exitCode }) => {
+    show();
     flush(shell);
+    if (run) { over(shell, run, exitCode); return; }
     shells.delete(shell.id);
     const early = !shell.ending && exitCode !== 0 && Date.now() - shell.began < 2000;
     for (const page of pages) { if (page.shows === shell) { page.shows = null; page.held = null; } send(page, { is: 'gone', id: shell.id, code: early ? exitCode : null }); }
@@ -119,10 +144,42 @@ function open(cols: number, rows: number, folder = homedir) {
   });
   return shell;
 }
+/** The command has ended. What it said stays. */
+function over(shell: Shell, run: Run, code: number) {
+  screenOf(shell, (text) => {
+    run.ended = Date.now(); run.code = code; run.said = run.stopped ? null : summaryOf(text);
+    if (shell.then) { shell.then(); return; }
+    const old = [...shells.values()].filter((s) => s.run?.ended).sort((a, b) => b.run!.ended! - a.run!.ended!).slice(ENDED);
+    for (const one of old) forget(one);
+    tellRuns();
+  });
+}
+const screenOf = (shell: Shell, use: (text: string) => void) => shell.screen.write('', () => { const { active } = shell.screen.buffer; let all = ''; for (let i = 0; i < active.length; i++) { const l = active.getLine(i)!; all += (i && !l.isWrapped ? '\n' : '') + l.translateToString(true); } use(all); });
+function forget(shell: Shell) {
+  shells.delete(shell.id);
+  for (const page of pages) if (page.shows === shell) { page.shows = null; page.held = null; }
+  shell.screen.dispose();
+  rest();
+}
+/** As with Control C. Whoever does not listen to that is ended all the same. */
+function stop(shell: Shell) {
+  if (!shell.run || shell.run.ended || shell.run.stopped) return;
+  shell.run.stopped = true;
+  shell.pty.write('\x03');
+  setTimeout(() => { if (!shell.run!.ended) end(shell); }, 2500).unref();
+}
+function begin(page: Page, m: Extract<ToTerminal, { do: 'run' }>) {
+  const run: Run = { id: randomUUID(), folder: m.folder, task: m.task, command: m.command, began: Date.now(), ended: null, code: null, stopped: false, said: null };
+  const start = () => { const made = open(size(m.cols, 500), size(m.rows, 300), m.folder, run); tellRuns(); sendScreen(page, made); };
+  const before = [...shells.values()].find((s) => s.run?.folder === m.folder && s.run.task === m.task);
+  if (!before) { start(); return; }
+  const again = () => { forget(before); try { start(); } catch (error) { tellRuns(); send(page, { is: 'failed', why: (error as Error).message }); } };
+  if (before.run!.ended) again(); else { before.then = again; stop(before); }
+}
 function end(shell: Shell) {
   shell.ending = true;
   shell.pty.kill('SIGHUP');
-  setTimeout(() => { if (shells.has(shell.id)) shell.pty.kill('SIGKILL'); }, 2000).unref();
+  setTimeout(() => { if (shells.has(shell.id) && !shell.run?.ended) shell.pty.kill('SIGKILL'); }, 2000).unref();
 }
 
 function hear(page: Page, message: ToTerminal) {
@@ -137,8 +194,11 @@ function hear(page: Page, message: ToTerminal) {
       return;
     }
     case 'size': if (shell) resize(shell, size(message.cols, 500), size(message.rows, 300), page); return;
-    case 'type': if (shell && typeof message.text === 'string') shell.pty.write(message.text); return;
+    case 'type': if (shell && !shell.run?.ended && typeof message.text === 'string') shell.pty.write(message.text); return;
     case 'drawn': page.open -= Number(message.count) || 0; if (page.behind && page.open <= 0 && shell) sendScreen(page, shell); return;
+    case 'run': if ([message.folder, message.task, message.command].every((t) => typeof t === 'string' && t && !t.includes('\0'))) begin(page, message); return;
+    case 'stop': { const which = shells.get(message.id); if (which) { stop(which); tellRuns(); } return; }
+    case 'forget': { const which = shells.get(message.id); if (which?.run?.ended) { forget(which); tellRuns(); } return; }
     case 'end': {
       const which = shells.get(message.id);
       if (!which) return;
@@ -164,6 +224,7 @@ sockets.on('connection', (socket) => {
   socket.on('error', () => socket.terminate());
   socket.on('close', () => { pages.delete(page); rest(); });
   tellTabs();
+  tellRuns();
 });
 // Keeps connections open through everything in between, and notices those that are gone.
 setInterval(() => { for (const page of pages) { if (!page.alive) { page.socket.terminate(); continue; } page.alive = false; page.socket.ping(); } }, 25_000).unref();
@@ -172,7 +233,7 @@ setInterval(() => { for (const page of pages) { if (!page.alive) { page.socket.t
 let resting: NodeJS.Timeout | undefined;
 function rest() { clearTimeout(resting); resting = setTimeout(() => { if (!shells.size && !pages.size) quit(); }, 10_000); }
 function quit() {
-  for (const shell of shells.values()) shell.pty.kill('SIGHUP');
+  for (const shell of shells.values()) if (!shell.run?.ended) shell.pty.kill('SIGHUP');
   fs.rmSync(file, { force: true });
   setTimeout(() => process.exit(0), 100);
 }

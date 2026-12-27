@@ -16,6 +16,12 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | Notes: reading, saving, searching, and links that follow | `src/server/notes.ts` |
 | Notes: what a link and a title are, for both sides | `src/shared/notes.ts` |
 | Notes: their window, the editor, and saving by itself | `src/web/Notes.tsx`, `src/web/editor.ts`, `src/web/keeper.ts` |
+| Notes and code: reading and saving a text without losing another | `src/server/text.ts` |
+| Code: projects, searching, saving | `src/server/code.ts`, `src/server/git.ts` |
+| Code: the languages, and the first files of each | `src/shared/languages.ts`, `src/server/starters.ts` |
+| Code: its window | `src/web/Code.tsx` |
+| Code: the open files, old and new lines, what is run | `src/web/bench.ts`, `src/web/diff.ts`, `src/web/runner.ts` |
+| What the editors share, and what the terminals share | `src/web/writing.ts`, `src/web/screen.ts` |
 | Terminal: who may in, and the process that holds the shells | `src/server/terminal.ts`, `src/server/terminal-host.ts` |
 | Terminal: its window | `src/web/Terminal.tsx` |
 | What windows share: place, size, moving them | `src/web/window.ts` |
@@ -79,6 +85,16 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 * Renaming and moving goes through all notes, and corrects the links and the addresses of pictures.
 * The editor is CodeMirror. The text in it is always the Markdown itself, and everything that looks different is a decoration. So a note is saved as it was written, to the last space.
 * Paths outside `Documents/Notes` are only answered when the files are turned on too.
+
+## Code
+
+* Everything is under `/api/code`, for the admin only. Paths are whole ones, as with the files.
+* The page asks every three seconds for all it shows in one request, `look`: the unfolded folders, what changed, and the open files with the version it has of each. Only texts with another version are sent.
+* What changed comes from `git`, which is only asked and never writes, except for the first commit of a new project. Without git, or outside a repository, that part is not shown.
+* Programs run in the shell of the user, so that they find the same tools as in the terminal. A second process of `terminal-host.ts` holds them, behind a socket file of its own, so they outlive a restart of Homeport and never mix with the terminals.
+* The same task in the same folder is only there once: running it again ends the one before.
+* The page keeps one editor and gives it the state of the file that is shown, so each file has its own cursor and undo. What is not saved is kept in the storage of the browser as well.
+* A new language is one entry in `src/shared/languages.ts`. With a first script for it in `starters.ts`, it can be chosen for new scripts.
 
 ## The terminal
 

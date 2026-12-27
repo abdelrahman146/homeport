@@ -1,3 +1,5 @@
+import type { Run } from './code.ts';
+
 /** What the page and the terminals say to each other, as JSON over one WebSocket. A page looks at one terminal at a time. */
 export interface Tab { id: string; title: string }
 export type ToTerminal =
@@ -10,9 +12,15 @@ export type ToTerminal =
   /** So many characters were drawn. Whoever falls behind gets the screen as it is, instead of everything that led there. */
   | { do: 'drawn'; count: number }
   /** Without `sure`, a terminal in which something still runs says so and stays. */
-  | { do: 'end'; id: string; sure: boolean };
+  | { do: 'end'; id: string; sure: boolean }
+  /** Runs one command and keeps what it said. The same task of the same folder is not run twice: it begins again. */
+  | { do: 'run'; folder: string; task: string; command: string; cols: number; rows: number }
+  | { do: 'stop'; id: string }
+  /** Lets go of what a command said, once it has ended. */
+  | { do: 'forget'; id: string };
 export type FromTerminal =
   | { is: 'tabs'; tabs: Tab[] }
+  | { is: 'runs'; runs: Run[] }
   /** Everything on the screen, and what was there before it. */
   | { is: 'screen'; id: string; cols: number; rows: number; text: string }
   | { is: 'text'; text: string }

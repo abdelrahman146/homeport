@@ -6,7 +6,7 @@ import { WALLPAPERS } from './wallpapers.ts';
 import { fills } from './window.ts';
 
 /** What opens as a window. One at a time. */
-const WINDOWS = ['terminal', 'files', 'notes'] as const;
+const WINDOWS = ['terminal', 'files', 'notes', 'code'] as const;
 export type Win = (typeof WINDOWS)[number];
 export const isWindow = (open: unknown): open is Win => WINDOWS.includes(open as Win);
 export type Open = 'control' | 'apps' | 'settings' | Win | 'menu' | null;
@@ -41,7 +41,7 @@ export class Desktop {
   private swallow = 0; private stop = new AbortController();
   private s = {
     camX: new Spring(0, 26, 10), camY: new Spring(0, 26, 10), dark: new Spring(0, 40, 13), swell: new Spring(0, 260, 30), tip: new Spring(0, 420, 32), tipX: new Spring(0, 520, 40), tipW: new Spring(80, 520, 40),
-    menu: new Spring(0, 380, 28), control: new Spring(0, 260, 25), apps: new Spring(0, 210, 27), settings: new Spring(0, 200, 25), terminal: new Spring(0, 230, 27), files: new Spring(0, 230, 27), notes: new Spring(0, 230, 27), leave: new Spring(0, 160, 24), size: new Spring(57, 260, 28),
+    menu: new Spring(0, 380, 28), control: new Spring(0, 260, 25), apps: new Spring(0, 210, 27), settings: new Spring(0, 200, 25), terminal: new Spring(0, 230, 27), files: new Spring(0, 230, 27), notes: new Spring(0, 230, 27), code: new Spring(0, 230, 27), leave: new Spring(0, 160, 24), size: new Spring(57, 260, 28),
   };
 
   constructor(root: HTMLElement, canvas: HTMLCanvasElement, model: Model, calls: Calls) {

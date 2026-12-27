@@ -29,6 +29,8 @@ const configSchema = z.strictObject({
   files: z.boolean().default(false),
   /** Notes on the dashboard: Markdown files in the folder Documents/Notes. */
   notes: z.boolean().default(false),
+  /** Projects and scripts on the dashboard, to edit and to run. */
+  code: z.boolean().default(false),
   apps: z.record(z.string(), appSchema).nullish().transform((apps) => apps ?? {}),
 }).superRefine((c, ctx) => {
   for (const [id, app] of Object.entries(c.apps)) {

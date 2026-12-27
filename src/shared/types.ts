@@ -19,5 +19,6 @@ export interface View {
   /** The files of this computer, in the same way. */
   files: 'open' | 'locked' | null;
   notes: 'open' | 'locked' | null;
+  code: 'open' | 'locked' | null;
   apps: AppView[];
 }

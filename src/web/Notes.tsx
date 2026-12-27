@@ -7,7 +7,7 @@ import { showsAs } from '../shared/files.ts';
 import { Draw, type Drawn } from './drawings.tsx';
 import { Editor, write } from './editor.ts';
 import { Keeper, type State, sendDrafts } from './keeper.ts';
-import { Doing, Failed, Sheet, abc, asker, things } from './parts.tsx';
+import { Doing, Failed, Marked, Naming, Sheet, abc, asker, things } from './parts.tsx';
 import { useWindow } from './window.ts';
 
 const ask = asker('notes');
@@ -284,13 +284,6 @@ export function Notes({ open, wanted, onClose, onSignedOut }: { open: boolean; /
   );
 }
 
-const Marked = ({ line, marks }: Hit) => { let at = 0; const out: ReactNode[] = []; for (const [from, to] of marks) { out.push(line.slice(at, from), <mark key={from}>{line.slice(from, to)}</mark>); at = to; } return <>{out}{line.slice(at)}</>; };
-
-function Naming({ title, does, value, onClose, onDone }: { title: string; does: string; value: string; onClose: () => void; onDone: (name: string) => Promise<void> }) {
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current!.focus(); input.current!.select(); }, []);
-  return <Doing title={title} does={does} onClose={onClose} onDo={async () => { const name = input.current!.value.trim(); if (value && name === value) onClose(); else await onDone(name); }}><label>Name<input ref={input} defaultValue={value} autoComplete="off" dir="auto" required /></label></Doing>;
-}
 function Moving({ path, shelf, onClose, onDo }: { path: string; shelf: Shelf; onClose: () => void; onDo: (into: string) => Promise<void> }) {
   const [into, setInto] = useState<string | null>(null);
   const places = [shelf.root, ...shelf.folders.filter((f) => !isInside(f, path)).sort((a, b) => abc.compare(a, b))];

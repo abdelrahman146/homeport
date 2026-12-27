@@ -1,61 +1,15 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { copyFile, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { type Context, Hono } from 'hono';
-import { type Find, type Hit, type Note, type Opened, type Shelf, type Text, beginsWith, finder, fold, follow, isNote, linksIn, marksIn, titleOf, wayFrom } from '../shared/notes.ts';
+import { type Find, type Hit, type Note, type Opened, type Shelf, beginsWith, finder, fold, follow, isNote, linksIn, marksIn, titleOf, wayFrom } from '../shared/notes.ts';
 import { Refused, claim, give, guard, home, inTurn, isIn, isThere, nameOf, said, trash, upload, whole } from './disk.ts';
 import { showPicture } from './previews.ts';
+import { LARGEST, readText, saveAsked, saveText, Overtaken, versionOf } from './text.ts';
 
 /** Where the notes are: plain files that every other program can read, too. */
 const ROOT = path.join(home, 'Documents', 'Notes');
 /** Pictures that were put into a note. */
 const PICTURES = path.join(ROOT, 'Pictures');
-
-// ---------- reading and writing a text
-const LARGEST = 4 * 1024 * 1024;
-const versionOf = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex').slice(0, 24);
-function textOf(bytes: Buffer): Text {
-  let text: string;
-  try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { throw new Refused(415, 'This is not a text that can be shown here.'); }
-  if (text.includes('\0')) throw new Refused(415, 'This is not a text that can be shown here.');
-  return { text, version: versionOf(bytes) };
-}
-async function readText(file: string) {
-  const s = await stat(file);
-  if (!s.isFile()) throw new Refused(400, 'This is not a file.');
-  if (s.size > LARGEST) throw new Refused(415, 'This text is too large to be opened here.');
-  return textOf(await readFile(file));
-}
-
-/** One after the other for each file, so that nothing is written between looking and writing. */
-const lines = new Map<string, Promise<unknown>>();
-function inLine<T>(file: string, act: () => Promise<T>): Promise<T> {
-  const mine = (lines.get(file) ?? Promise.resolve()).then(act, act);
-  const over = mine.catch(() => {}).finally(() => { if (lines.get(file) === over) lines.delete(file); });
-  lines.set(file, over);
-  return mine;
-}
-/** Somebody else changed the file meanwhile, or took it away. */
-class Overtaken extends Error { readonly now: Text | null; constructor(now: Text | null) { super('Changed somewhere else.'); this.now = now; } }
-/** Writes a text in place of the one that was read before, and never in place of another. The file is replaced as a whole, so it cannot end up half written. */
-async function saveText(given: string, text: string, was: string): Promise<string> {
-  const file = await realpath(given).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') throw new Overtaken(null); throw error; });
-  return inLine(file, async () => {
-    const before = await readFile(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') throw new Overtaken(null); throw error; });
-    const bytes = Buffer.from(text);
-    if (before.equals(bytes)) return versionOf(bytes);
-    if (versionOf(before) !== was) throw new Overtaken(textOf(before));
-    const part = path.join(path.dirname(file), `.homeport-${randomUUID()}.part`);
-    try {
-      await copyFile(file, part, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE); // keeps its rights, and the tags of Finder
-      const h = await open(part, 'r+');
-      try { await h.truncate(0); await h.writeFile(bytes); await h.sync(); } finally { await h.close(); }
-      await rename(part, file);
-    } catch (error) { await rm(part, { force: true }).catch(() => {}); throw error; }
-    return versionOf(bytes);
-  });
-}
 
 // ---------- what there is
 interface Known { size: number; changed: number; begins: string; text: string; folded?: string }
@@ -179,12 +133,7 @@ export function notesApi(may: (c: Context) => 'open' | 'locked' | null, files: (
     const [{ text, version }, shelf] = [await readText(file), isIn(file, ROOT) ? await all() : null];
     return c.json({ version, ...(version !== c.req.query('have') && { text }), from: shelf ? linksTo(shelf, file) : [] } satisfies Opened, 200, fresh);
   });
-  app.post('/text', async (c) => {
-    const { path: file, text, was } = await said(c);
-    if (typeof text !== 'string' || typeof was !== 'string') throw new Refused(400, 'There is no text to save.');
-    if (Buffer.byteLength(text) > LARGEST) throw new Refused(415, 'This text is too large to be saved here.');
-    try { return c.json({ version: await saveText(note(c, file), text, was) }); } catch (error) { if (error instanceof Overtaken) return c.json({ error: error.message, now: error.now }, 409); throw error; }
-  });
+  app.post('/text', (c) => saveAsked(c, (given) => note(c, given)));
 
   app.get('/picture', (c) => showPicture(c, reach(c, c.req.query('path')), 'large'));
   /** For a note among the others, all pictures are in one folder. Elsewhere a picture goes beside the text. */
