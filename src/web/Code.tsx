@@ -2,7 +2,10 @@ import '@fontsource-variable/jetbrains-mono';
 import { type MouseEvent, type PointerEvent as Press, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { Change, Found, Look, Run, Seen, Start, Task, Text } from '../shared/code.ts';
 import { showsAs } from '../shared/files.ts';
+import type { Place as Target } from '../shared/help.ts';
 import { LANGUAGES, commandFor, languageBy, languageOf } from '../shared/languages.ts';
+import { Mistakes, MistakeList, Need, Tapped } from './Assist.tsx';
+import { helperOf } from './assist.ts';
 import { Bench, type OpenFile, baseOf, folderOf, letters, showWoven } from './bench.ts';
 import { weave } from './diff.ts';
 import { Draw, type Drawn } from './drawings.tsx';
@@ -18,19 +21,19 @@ const join = (folder: string, name: string) => (folder.endsWith('/') ? folder : 
 const isTouch = matchMedia('(pointer: coarse)');
 
 /** What the browser remembers for each step, so that its back button leads through projects and files. */
-interface Where { project?: string | undefined; file?: string | undefined; /** Shows what changed in the file, instead of the file. */ changes?: boolean | undefined; /** What is run in the project, shown large on a phone. */ task?: string | undefined; from?: 'files' | undefined }
-interface Step extends Where { own?: boolean; deep?: number; code?: true; /** How many things had got another name by then. */ names?: number }
+interface Where { project?: string | undefined; file?: string | undefined; /** Shows what changed in the file, instead of the file. */ changes?: boolean | undefined; /** What is run in the project, shown large on a phone. */ task?: string | undefined; from?: 'files' | undefined; /** How many times somebody went to a definition to get here, and from which file. */ leaps?: number | undefined; came?: string | undefined; /** Part of a language or a library, which nobody wants to change by accident. */ foreign?: boolean | undefined }
+interface Step extends Where { own?: boolean; deep?: number; code?: true; /** How many things had got another name by then. */ names?: number; /** Where somebody was in the file when they left it for a definition. */ spot?: { line: number; column: number } }
 const step = () => (history.state ?? {}) as Step;
 const isHere = () => location.hash === '#code';
 
 // ---------- kept on each device
-interface Kept { wide: Record<string, string[]>; tabs: Record<string, string[]>; last: Record<string, string>; height: number }
+interface Kept { wide: Record<string, string[]>; tabs: Record<string, string[]>; last: Record<string, string>; height: number; /** Helpers that are not wanted here. */ later: string[] }
 const KEY = 'homeport code';
 function readKept(): Kept {
   let k: Partial<Kept> = {};
   try { k = (JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}) as Partial<Kept>; } catch { /* starts anew */ }
   const map = <T,>(x: unknown) => (x && typeof x === 'object' ? x : {}) as Record<string, T>;
-  return { wide: map(k.wide), tabs: map(k.tabs), last: map(k.last), height: typeof k.height === 'number' ? k.height : 170 };
+  return { wide: map(k.wide), tabs: map(k.tabs), last: map(k.last), height: typeof k.height === 'number' ? k.height : 170, later: Array.isArray(k.later) ? k.later : [] };
 }
 
 // ---------- words
@@ -51,7 +54,7 @@ function runWords(run: Run, hourCycle: string, short = false): { text: string; l
 const Badge = ({ of, empty = 'sheet' }: { of: string | null; empty?: Drawn }) => { const l = languageBy(of); return <span className="badge" style={l ? { background: l.color } : undefined} aria-hidden="true">{l ? l.sign : <Draw it={empty} />}</span>; };
 
 type Asked =
-  | { what: 'more' | 'tasks'; x: number; y: number } | { what: 'menu'; path: string; folder: boolean; x: number; y: number } | { what: 'entry'; path: string; x: number; y: number }
+  | { what: 'more' | 'tasks' | 'mistakes'; x: number; y: number } | { what: 'menu'; path: string; folder: boolean; x: number; y: number } | { what: 'entry'; path: string; x: number; y: number }
   | { what: 'project' | 'script' | 'folder' } | { what: 'new'; into: string; folder: boolean } | { what: 'name' | 'trash' | 'close'; path: string };
 
 export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSignedOut }: { open: boolean; /** What was chosen in another window. */ wanted: RefObject<{ path: string; folder: boolean } | null>; terminal: boolean; accent: string; onTerminal: (folder: string) => void; onClose: () => void; onSignedOut: () => void }) {
@@ -85,11 +88,11 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
   const keep = useCallback((part: (k: Kept) => Partial<Kept>) => setKept((k) => { const all = { ...k, ...part(k) }; try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* until the page is closed */ } return all; }), []);
 
   // ---------- the editor, and what is run: they stay while the window is hidden
-  const latest = useRef({ goTo: (_path: string, _line: number, _column: number) => {}, fail });
+  const latest = useRef({ goTo: (_path: string, _line: number, _column: number) => {}, fail, leap: (_to: Target) => {} });
   const [bench, setBench] = useState<Bench | null>(null);
   const [runner, setRunner] = useState<Runner | null>(null);
   useEffect(() => {
-    const it = new Bench(redraw); const other = new Runner({ heard: setHeard, failed: (why) => latest.current.fail(new Error(why)), goTo: (...to) => latest.current.goTo(...to) });
+    const it = new Bench({ told: redraw, go: (to) => latest.current.leap(to), note: (text, bad) => setNote({ text, bad }) }); const other = new Runner({ heard: setHeard, failed: (why) => latest.current.fail(new Error(why)), goTo: (...to) => latest.current.goTo(...to) });
     setBench(it); setRunner(other);
     const away = () => it.keepAll(); const hidden = () => { if (document.hidden) away(); };
     addEventListener('pagehide', away); document.addEventListener('visibilitychange', hidden);
@@ -101,10 +104,10 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
   // ---------- where to
   /** What got another name: the steps from before still say the old one. */
   const moved = useRef<[was: string, is: string][]>([]);
-  const arrive = useCallback(() => { const s = step(); const nowAt = (path: string | undefined) => path && moved.current.slice(s.names ?? 0).reduce((p, [was, is]) => (isInside(p, was) ? is + p.slice(was.length) : p), path); setAt({ project: nowAt(s.project), file: nowAt(s.file), changes: s.changes, task: s.task, from: s.from, deep: s.deep ?? 1 }); setAsked(null); setSeeking(false); setWriting(false); }, []);
+  const arrive = useCallback(() => { const s = step(); const nowAt = (path: string | undefined) => path && moved.current.slice(s.names ?? 0).reduce((p, [was, is]) => (isInside(p, was) ? is + p.slice(was.length) : p), path); setAt({ project: nowAt(s.project), file: nowAt(s.file), changes: s.changes, task: s.task, from: s.from, leaps: s.leaps, came: nowAt(s.came), foreign: s.foreign, deep: s.deep ?? 1 }); setAsked(null); setSeeking(false); setWriting(false); }, []);
   const go = useCallback((to: Where, instead = false) => {
     const s = step();
-    history[instead ? 'replaceState' : 'pushState']({ code: true, names: moved.current.length, own: true, deep: (s.deep ?? 1) + (instead ? 0 : 1), ...to } satisfies Step, '', '#code');
+    history[instead ? 'replaceState' : 'pushState']({ code: true, names: moved.current.length, own: true, deep: (s.deep ?? 1) + (instead ? 0 : 1), ...(instead && { leaps: s.leaps, came: s.came }), ...to } satisfies Step, '', '#code');
     arrive();
   }, [arrive]);
   const last = useRef(at);
@@ -115,14 +118,15 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
     if (to) { wanted.current = null; history.replaceState({ own: own ?? true, deep: deep ?? 1, code: true, names: moved.current.length, ...(to.folder ? { project: to.path } : { file: to.path }), from: 'files' } satisfies Step, '', '#code'); if (to.folder) ask('open', { path: to.path }).catch(fail); }
     else if (!step().code) { const { project, file, changes, task } = last.current; history.replaceState({ own: own ?? true, deep: deep ?? 1, code: true, names: moved.current.length, project, file, changes, task } satisfies Step, '', '#code'); }
     arrive();
-    const back = () => { if (isHere()) arrive(); };
+    const back = () => { if (!isHere()) return; const { spot, file } = step(); if (spot && file) goal.current = { path: file, ...spot }; arrive(); };
     addEventListener('popstate', back);
     return () => removeEventListener('popstate', back);
   }, [open, arrive, wanted, fail]);
   const { project, file } = at;
   const root = project ?? (file ? folderOf(file) : '');
   const tabs = (project && kept.tabs[project]) || [];
-  const goUp = () => { if (at.deep > 1) history.back(); else if (project && phone && (file || at.task)) go({ project }, true); else go({}, true); };
+  /** Out of a file on a phone, and out of the project elsewhere, whatever was looked up in between. */
+  const goUp = () => { const by = phone ? 1 : 1 + (at.leaps ?? 0); if (at.deep > by) history.go(-by); else if (project && phone && (file || at.task)) go({ project }, true); else go({}, true); };
   const show = useCallback((path: string, more: { changes?: boolean; to?: { line: number; column: number } } = {}) => {
     const { project: inside, file: now, changes, from } = last.current;
     if (more.to) goal.current = { path, ...more.to };
@@ -130,7 +134,14 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
     const within = inside !== undefined && isInside(path, inside);
     go({ project: within ? inside : undefined, file: path, changes: more.changes || undefined, from }, within && (!phone || now !== undefined));
   }, [go, phone]);
-  latest.current = { fail, goTo: (path, line, column) => show(path, { to: { line, column } }) };
+  /** Goes to a definition. The way back leads to the same place. */
+  const leap = (to: Target) => {
+    const { project: inside, file: now, from, leaps, foreign: out } = last.current; const s = step();
+    history.replaceState({ ...s, spot: bench!.spot() } satisfies Step, '', '#code');
+    goal.current = { path: to.path, line: to.from.line + 1, column: to.from.column + 1 };
+    go({ project: inside, file: to.path, from, leaps: (leaps ?? 0) + 1, came: now, foreign: !inside && (out || !isInside(to.path, folderOf(now!))) ? true : undefined });
+  };
+  latest.current = { fail, leap, goTo: (path, line, column) => show(path, { to: { line, column } }) };
 
   // ---------- what there is
   const lately = useRef('');
@@ -184,7 +195,8 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
     bench.open(file).then(() => { if (over) return; bench.show(file); redraw(); }, (error: Failed) => { if (over) return; if (error.status === 401) onSignedOut(); else { bench.show(null); setFault({ path: file, why: error.message }); } });
     return () => { over = true; };
   }, [bench, file, text, turns, onSignedOut]);
-  const writes = !phone || writing;
+  const foreign = !!file && (project ? !isInside(file, project) : !!at.foreign);
+  const writes = (!phone || writing) && !foreign;
   useEffect(() => { bench?.set(writes, phone); }, [bench, writes, phone]);
   const ready = text && !!now && bench?.on === file;
   useEffect(() => { const to = goal.current; if (!ready || !to || to.path !== file) return; goal.current = null; requestAnimationFrame(() => { bench!.jump(to.line, to.column); if (!isTouch.matches) bench!.view.focus(); }); });
@@ -197,6 +209,11 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
   }, [project, file, phone, keep]);
   useEffect(() => { if (!open || phone || !project || file || !isHere()) return; const to = tabs.includes(kept.last[project] ?? '') ? kept.last[project]! : tabs.at(-1); if (to) go({ project, file: to, from: at.from }, true); }, [open, phone, project, file, go]); // eslint-disable-line
   useEffect(() => { bench?.tidy((path) => !!project && isInside(path, project)); setSide('files'); setWords(''); setBelow(false); }, [bench, project]);
+  const helper = text ? helperOf(file) : null; const helped = helper && bench?.assist.states.get(helper);
+  if (bench) bench.assist.project = project ?? null;
+  // Other files changed, or were saved: what was wrong here may be right now.
+  const around = (changes ?? []).map((c) => `${c.path} ${c.plus} ${c.minus}`).join();
+  useEffect(() => { if (open) bench?.assist.check(200); }, [bench, open, around, now?.version]);
   const forgetTab = (path: string) => keep((k) => ({ tabs: Object.fromEntries(Object.entries(k.tabs).map(([p, all]) => [p, all.filter((f) => f !== path)])) }));
   /** After a file was closed: the one beside it, or what was there before. */
   const leaveFile = (path: string) => {
@@ -218,7 +235,7 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
   };
   const stop = (one: Run) => { setAsked(null); runner!.end(one.id); };
   const showRun = (one: Run) => { setAsked(null); setBelow(true); runner!.show(one.id); };
-  const fileCommand = file && !picture ? commandFor(file, root, project ? (here?.goModule ?? false) : false) : null;
+  const fileCommand = file && !picture && !foreign ? commandFor(file, root, project ? (here?.goModule ?? false) : false) : null;
   const fileTask: Task | null = file && fileCommand ? { id: taskOf(file), name: baseOf(file), command: fileCommand } : null;
   const tasks = here?.tasks ?? [];
   const main = project ? (['test', 'start', 'run', 'dev'].map((id) => tasks.find((t) => t.id === id)).find(Boolean) ?? tasks[0] ?? fileTask) : fileTask;
@@ -327,12 +344,16 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
   const saves = dirty && <button type="button" className="send" disabled={now?.saving} onClick={() => void save(file!)}><Draw it="tick" />Save</button>;
   const label = main && (main.id === 'test' ? 'tests' : main === fileTask ? '' : main.name);
   const starter = main ? (mainRun && !mainRun.ended ? <button type="button" className="send strong" onClick={() => stop(mainRun)}><Draw it="stop" />Stop {label}</button> : <button type="button" className="send strong" onClick={() => void run(main.id, main.command)}><Draw it="play" />Run {label}</button>) : null;
+  const mistakes = ready && helper && <Mistakes bench={bench!} onOpen={(e) => setAsked({ what: 'mistakes', ...spot(e) })} />;
   const others = runs.filter((r) => r.folder === root && !r.ended && r.id !== mainRun?.id).length > 0;
 
   /** The text, a picture, or what changed. */
   const middle = file && (
     <div className="middle">
       {at.changes && project ? <Changes key={file} path={file} bench={bench!} now={now} change={change} phone={phone} onFail={fail} /> : picture ? <div className="sight"><img src={`/api/code/picture?${new URLSearchParams({ path: file })}`} alt={baseOf(file)} /></div> : <Place bench={bench} hidden={!ready} touch={isTouch.matches} />}
+      {ready && foreign && <p className="foreign">This file comes from somewhere else, so it is only for reading.</p>}
+      {ready && helper && helped && !kept.later.includes(helper) && <Need helped={helped} assist={bench!.assist} id={helper} onFail={fail} onLater={() => keep((k) => ({ later: [...k.later, helper] }))} />}
+      {ready && <Tapped bench={bench!} onGo={leap} />}
       {fault?.path === file && text && <div className="empty" role="alert"><p>{fault.why}</p><button type="button" className="quiet" onClick={again}>Try again</button></div>}
       {now?.clash && text && (
         <div role="alert" className="said asks"><span>{now.clash.now ? 'This file was changed somewhere else, and you have changes that are not saved.' : 'This file was moved or deleted somewhere else, and you have changes that are not saved.'}</span>
@@ -362,14 +383,14 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
     if (atStart) return <>{phoneHead(null, null)}<h2 tabIndex={-1}>Code</h2><div className="files-list">{trouble || lists}</div>{footer(['sheet', 'New script', () => setAsked({ what: 'script' })], ['more', 'New project', () => setAsked({ what: 'project' })], ['fold', 'Open a folder', () => setAsked({ what: 'folder' })])}</>;
     if (file) return (
       <>
-        {phoneHead(project ? baseOf(project) : at.from === 'files' ? 'Files' : 'Code', <>{writing && tool('undo', 'Undo', () => bench!.undo())}{saves}{more}</>)}
-        <h2 tabIndex={-1} className="less" dir="auto">{name}</h2>
+        {phoneHead(at.leaps && at.came ? baseOf(at.came) : project ? baseOf(project) : at.from === 'files' ? 'Files' : 'Code', <>{writing && tool('undo', 'Undo', () => bench!.undo())}{saves}{more}</>)}
+        <div className="titled"><h2 tabIndex={-1} className="less" dir="auto">{name}</h2>{mistakes}</div>
         {middle}
         {below && shown && shown.task === fileTask?.id && !keysRow && output(false)}
         {keysRow ? <Signs bench={bench!} />
           : at.changes ? footer(change?.what !== 'gone' && ['pen', 'Edit', edit], ['back', 'File before', beside(-1) ?? (() => {}), !beside(-1)], ['forward', 'Next file', beside(1) ?? (() => {}), !beside(1)])
           : writing ? footer(fileTask ? ['play', 'Run', () => { setWriting(false); void run(fileTask.id, fileTask.command); }] : ['tick', 'Save', () => void save(file), !dirty], ['find', 'Find', () => bench!.find()], ['book', 'Only read', () => setWriting(false)])
-          : !picture && footer(fileTask ? (fileRun && !fileRun.ended ? ['stop', 'Stop', () => stop(fileRun)] : [fileRun ? 'again' : 'play', fileRun ? 'Run again' : 'Run', () => void run(fileTask.id, fileTask.command)]) : ['pen', 'Edit', edit, !ready], fileTask && ['pen', 'Edit', edit, !ready], change ? ['branch', 'Changes', () => show(file, { changes: true })] : ['find', 'Find', () => bench!.find(), !ready], terminal && !project && ['terminal', 'Terminal', () => onTerminal(root)])}
+          : foreign ? footer(['find', 'Find', () => bench!.find(), !ready]) : !picture && footer(fileTask ? (fileRun && !fileRun.ended ? ['stop', 'Stop', () => stop(fileRun)] : [fileRun ? 'again' : 'play', fileRun ? 'Run again' : 'Run', () => void run(fileTask.id, fileTask.command)]) : ['pen', 'Edit', edit, !ready], fileTask && ['pen', 'Edit', edit, !ready], change ? ['branch', 'Changes', () => show(file, { changes: true })] : ['find', 'Find', () => bench!.find(), !ready], terminal && !project && ['terminal', 'Terminal', () => onTerminal(root)])}
       </>
     );
     if (at.task !== undefined) return (
@@ -395,6 +416,7 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
       </>
     );
   };
+  const comesBack = !!at.leaps && at.came && <button type="button" className="send comes" title="Back to where you were" onClick={() => history.back()}><Draw it="back" /><bdi>{baseOf(at.came)}</bdi></button>;
   const wideView = () => {
     if (atStart) return (
       <>
@@ -407,7 +429,7 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
         <header {...bar}>
           <button type="button" className="upward" onClick={goUp}><Draw it="back" /><b>{at.from === 'files' ? 'Files' : 'Code'}</b></button>
           <div className="way centred"><h2 tabIndex={-1} dir="auto">{name}</h2>{dirty && <span>Edited</span>}</div>
-          {!picture && tool('find', 'Find in this file', () => bench!.find(), { disabled: !ready })}{more}{starter ? <>{saves}{starter}</> : !picture && <button type="button" className="send strong" disabled={!dirty || now?.saving} onClick={() => void save(file!)}><Draw it="tick" />Save</button>}
+          {comesBack}{mistakes}{!picture && tool('find', 'Find in this file', () => bench!.find(), { disabled: !ready })}{more}{starter ? <>{saves}{starter}</> : !picture && !foreign && <button type="button" className="send strong" disabled={!dirty || now?.saving} onClick={() => void save(file!)}><Draw it="tick" />Save</button>}
           {frameTools}
         </header>
         <div className="work">{middle}{below && output(false)}</div>
@@ -419,7 +441,7 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
         <header {...bar}>
           <button type="button" className="upward" aria-label={`Back, out of ${name}`} onClick={goUp}><Draw it="back" /><h2 tabIndex={-1} dir="auto">{baseOf(project)}</h2></button>
           <span className="way" />
-          {text && tool('find', 'Find in this file', () => bench!.find(), { disabled: !ready })}{toggle}{more}{saves}{starter}{(tasks.length > 0 || fileTask) && tool('hide', 'What else can be run', (e) => setAsked({ what: 'tasks', ...spot(e) }), { className: 'tool lit', 'data-busy': others || undefined })}
+          {comesBack}{mistakes}{text && tool('find', 'Find in this file', () => bench!.find(), { disabled: !ready })}{toggle}{more}{saves}{starter}{(tasks.length > 0 || fileTask) && tool('hide', 'What else can be run', (e) => setAsked({ what: 'tasks', ...spot(e) }), { className: 'tool lit', 'data-busy': others || undefined })}
           <i className="gap" />{frameTools}
         </header>
         <div className="halves">
@@ -450,9 +472,10 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
       </div>
       {!phone && !full && <i className="corner" onPointerDown={(e) => drag(e, 'size')} />}
 
-      {(asked?.what === 'more' || asked?.what === 'menu' || asked?.what === 'tasks' || asked?.what === 'entry') && (
+      {(asked?.what === 'more' || asked?.what === 'menu' || asked?.what === 'tasks' || asked?.what === 'entry' || asked?.what === 'mistakes') && (
         <Sheet label="What to do" at={phone ? null : asked} onClose={() => setAsked(null)}>
           {asked.what === 'tasks' && taskRows.map((t) => { const r = runOf(t.id); const says = r && runWords(r, hourCycle); const on = !!r && !r.ended; return <div key={t.id} className="task"><button type="button" onClick={() => (on ? showRun(r) : void run(t.id, t.command))}><Draw it={on ? 'book' : 'play'} /><span className="name"><b>{t.name}</b><small data-look={says?.look}>{says?.text ?? t.does ?? t.command}</small></span></button>{r && (on ? tool('stop', `Stop ${t.name}`, () => stop(r)) : tool('book', `Show what ${t.name} said`, () => showRun(r)))}</div>; })}
+          {asked.what === 'mistakes' && ready && <MistakeList bench={bench!} onChoose={(m) => { setAsked(null); requestAnimationFrame(() => bench!.assist.jump(m)); }} />}
           {asked.what === 'entry' && <>
             {start?.projects.some((p) => p.path === asked.path && p.away) ? act('close', 'Take out of this list', () => { setAsked(null); void ask('forget', { path: asked.path }).then(loadStart, fail); }) : <>
               {act('pen', 'Rename', () => setAsked({ what: 'name', path: asked.path }))}
@@ -477,7 +500,8 @@ export function Code({ open, wanted, terminal, accent, onTerminal, onClose, onSi
             </>}
             {shown && below && act('copy', 'Copy the result', () => copy(runner!.text()))}
             {terminal && act('terminal', 'Open in Terminal', () => { setAsked(null); onTerminal(root); })}
-            {file && <>{act('pen', 'Rename the file', () => setAsked({ what: 'name', path: file }))}{act('bin', 'Move the file to the Trash', () => setAsked({ what: 'trash', path: file }), true)}</>}
+            {helper && helped && !helped.needs && helped.state !== 'installing' && act('down', `${helped.state === 'ready' ? 'Update' : 'Install'} ${helped.name}`, () => { setAsked(null); keep((k) => ({ later: k.later.filter((l) => l !== helper) })); void bench!.assist.install(helper).catch(fail); })}
+            {file && !foreign && <>{act('pen', 'Rename the file', () => setAsked({ what: 'name', path: file }))}{act('bin', 'Move the file to the Trash', () => setAsked({ what: 'trash', path: file }), true)}</>}
           </>}
         </Sheet>
       )}

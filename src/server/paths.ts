@@ -13,6 +13,8 @@ export const LABEL = HOME === usual ? 'homeport' : `homeport.${createHash('sha25
 const at = (...parts: string[]) => path.join(HOME, ...parts);
 export const paths = {
   home: HOME, config: at('config.yaml'), app: at('app'), icons: at('icons'), logs: at('logs'), favourites: at('favourites.json'),
+  /** Programs that understand languages, installed from the dashboard. */
+  helpers: at('helpers'),
   nginx: at('nginx'), nginxConfig: at('nginx', 'nginx.conf'), extra: at('nginx', 'extra'),
   /** What Homeport remembers while it runs. Nothing in here has to be kept. */
   run: at('run'), state: at('run', 'state.json'), secret: at('run', 'secret'), lastGood: at('run', 'last-good.yaml'), names: at('run', 'names.json'), nginxPid: at('run', 'nginx.pid'),

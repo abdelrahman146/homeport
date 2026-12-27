@@ -597,6 +597,30 @@ form .hint { margin: -0.4rem 0 0; color: var(--soft); overflow-wrap: anywhere; }
 .coding .choices .task { display: flex; align-items: center; } .coding .choices .task .name { min-width: 11rem; padding-block: 0.3rem; line-height: 1.25; } .choices .task small { max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .coding .choices .task .tool { flex: none; width: 2.4rem; min-height: 2.4rem; padding: 0; display: grid; }
 .coding .choices { max-height: calc(100dvh - 1rem); overflow-y: auto; }
+/* What the helper of a language says. */
+.m-wrong, .m-careful { text-decoration: underline wavy var(--worse) 1.2px; text-underline-offset: 0.22em; text-decoration-skip-ink: none; }
+.m-careful { text-decoration-color: var(--touched); }
+.m-unused { opacity: 0.55; } .m-old { text-decoration: line-through; }
+.leads { text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+.bench .touched-name { background: color-mix(in srgb, var(--accent), transparent 68%); border-radius: 0.25rem; }
+.explains { display: grid; gap: 0.45rem; min-width: 0; font: 500 0.9375rem/1.45 var(--font), system-ui, sans-serif; }
+.explains pre { margin: 0; font: 500 0.8125rem/1.5 'JetBrains Mono Variable', ui-monospace, monospace; font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; } .explains pre b { font-weight: 800; color: color-mix(in srgb, var(--accent), var(--ink) 30%); }
+.explains p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; color: var(--soft); }
+.explains .wrongs { color: var(--ink); font-weight: 650; padding-inline-start: 0.7rem; border-inline-start: 3px solid var(--worse); } .explains .wrongs[data-how='careful'] { border-color: var(--touched); } .explains .wrongs:is([data-how='unused'], [data-how='old']) { border-color: var(--line); }
+.explains .leap { justify-self: start; min-height: 2.1rem; padding: 0 0.9rem; border-radius: 0.85rem; background: var(--well); font-weight: 650; }
+.bench .cm-tooltip:has(> .explains) { max-width: min(34rem, 90%); }
+.bench .cm-tooltip > .explains { max-height: 17rem; overflow-y: auto; padding: 0.45rem 0.6rem; user-select: text; -webkit-user-select: text; }
+.bench .cm-tooltip.cm-completionInfo { width: max-content; max-width: 22rem; max-height: 17rem; overflow-y: auto; padding: 0.7rem 0.9rem; margin-inline: 0.3rem; }
+.bench .cm-tooltip.cm-tooltip-autocomplete > ul { min-width: 15rem; max-width: min(26rem, calc(100vw - 2rem)); scrollbar-width: thin; }
+.bench .cm-tooltip.cm-tooltip-autocomplete > ul > li { border-radius: 0.7rem; padding: 0.3rem 0.7rem; }
+.bench .cm-completionLabel { font: 500 0.8438rem/1.5 'JetBrains Mono Variable', ui-monospace, monospace; font-variant-ligatures: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .bench .cm-completionDetail { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; font-size: 0.8125rem; }
+.mistakes { width: auto; grid-auto-flow: column; gap: 0.3rem; padding: 0 0.65rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--worse); } .mistakes[data-how='careful'], .mistake-list [data-how='careful'] > svg { color: var(--touched); }
+.mistake-list { width: min(25rem, calc(100vw - 2rem)); } .choices .mistake-list button { align-items: flex-start; padding-block: 0.5rem; } .mistake-list button > svg { flex: none; margin-top: 0.15rem; color: var(--worse); } .mistake-list .name { min-width: 0; line-height: 1.35; } .mistake-list b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-weight: 600; overflow-wrap: anywhere; } .mistake-list small { color: var(--soft); }
+.foreign { flex: none; margin: 0; padding: 0.55rem 1rem; border-top: 1px solid var(--line); color: var(--soft); font-size: 0.9375rem; font-weight: 600; }
+.comes { max-width: 13rem; } .comes bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+section.tapped { flex: none; display: flex; flex-direction: column; max-height: 46%; border-top: 1px solid var(--line); }
+.tapped .scrolls { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 0.8rem 1.1rem 0.4rem; user-select: text; -webkit-user-select: text; }
+.tapped .acts { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.5rem; padding: 0.4rem 1.1rem 0.6rem; } .tapped .acts button { display: flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: 2.75rem; border-radius: 1rem; background: var(--well); font-weight: 650; } .tapped .acts .strong { background: var(--accent); } .tapped .acts svg { width: 1.2rem; }
 @media (max-width: 619px) {
   .window { border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
   .window[data-keyboard] { padding-bottom: 0; }
@@ -604,7 +628,7 @@ form .hint { margin: -0.4rem 0 0; color: var(--soft); overflow-wrap: anywhere; }
   .tool { width: 2.75rem; height: 2.75rem; }
   .tab button { height: 2.75rem !important; }
   .behind > header { padding: 0.35rem 0.5rem 0.1rem; }
-  .behind > h2 { flex: none; padding: 0.1rem 1.2rem 0.5rem; font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .behind > h2, .titled > h2 { flex: none; padding: 0.1rem 1.2rem 0.5rem; font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .files-list { padding: 0 0 0.75rem; }
   .either { flex: 1 0 100%; } .either button { height: 2.5rem; }
   .told { padding-inline: 1.15rem; }
@@ -646,7 +670,9 @@ form .hint { margin: -0.4rem 0 0; color: var(--soft); overflow-wrap: anywhere; }
   .line input { height: 2.75rem; }
   .coding .behind > header .upward { height: 2.75rem; flex: 1; color: color-mix(in srgb, var(--accent), var(--ink) 25%); background: none !important; }
   .coding .upward svg { width: 1.5rem; }
-  .coding .behind > h2.less { font-size: 1.35rem; }
+  .coding .behind > h2.less, .titled h2.less { font-size: 1.35rem; }
+  .titled { flex: none; display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding-inline-end: 0.6rem; }
+  .coding .said.asks { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem 0.5rem; padding: 0.75rem; } .coding .said.asks span { grid-column: 1 / -1; padding-inline: 0.3rem; } .coding .said.asks button { margin: 0; min-height: 2.6rem; } .titled > h2 { flex: 1; min-width: 0; }
   .coding .send { height: 2.4rem; }
   .coding .files-list > h3:first-child { margin-top: 0; }
   .entry { margin: 0; } .entry > button:first-child { padding-inline: 0; }

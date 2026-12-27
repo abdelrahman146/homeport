@@ -19,7 +19,7 @@ export const run = promisify(execFile);
 
 /** Something the person can understand and do something about. */
 export class Refused extends Error {
-  readonly status: 400 | 403 | 404 | 409 | 415 | 501 | 507;
+  readonly status: 400 | 403 | 404 | 409 | 413 | 415 | 501 | 503 | 507;
   constructor(status: Refused['status'], message: string) { super(message); this.status = status; }
 }
 const LOCKED = 'macOS did not allow this. If the Mac asks on its own screen, allow it there and try again. To allow all folders, add node to System Settings → Privacy & Security → Full Disk Access.';

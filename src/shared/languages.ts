@@ -11,17 +11,19 @@ export interface Language {
   tool?: string;
   /** Files at the top of a folder that say the project is written in it. */
   marks?: string[];
+  /** The program that understands it, for mistakes and suggestions. It is described in src/server/helpers.ts. */
+  helper?: 'typescript' | 'go';
 }
 export const LANGUAGES: Language[] = [
-  { id: 'typescript', name: 'TypeScript', sign: 'TS', color: '#3178c6', ends: ['ts', 'mts', 'cts', 'tsx'], run: 'node {}', tool: 'node', marks: ['tsconfig.json'] },
-  { id: 'go', name: 'Go', sign: 'Go', color: '#07849f', ends: ['go'], run: 'go run {}', tool: 'go', marks: ['go.mod'] },
+  { id: 'typescript', name: 'TypeScript', sign: 'TS', color: '#3178c6', ends: ['ts', 'mts', 'cts', 'tsx'], run: 'node {}', tool: 'node', marks: ['tsconfig.json'], helper: 'typescript' },
+  { id: 'go', name: 'Go', sign: 'Go', color: '#07849f', ends: ['go'], run: 'go run {}', tool: 'go', marks: ['go.mod'], helper: 'go' },
   { id: 'python', name: 'Python', sign: 'Py', color: '#8a6414', ends: ['py'], run: 'python3 {}', tool: 'python3', marks: ['pyproject.toml', 'requirements.txt', 'setup.py', 'main.py'] },
   { id: 'rust', name: 'Rust', sign: 'Rs', color: '#a4502a', ends: ['rs'], tool: 'cargo', marks: ['Cargo.toml'] },
   { id: 'swift', name: 'Swift', sign: 'Sw', color: '#cf4f27', ends: ['swift'], run: 'swift {}', tool: 'swift', marks: ['Package.swift'] },
   { id: 'ruby', name: 'Ruby', sign: 'Rb', color: '#b3303c', ends: ['rb'], run: 'ruby {}', tool: 'ruby', marks: ['Gemfile'] },
   { id: 'java', name: 'Java', sign: 'Ja', color: '#a85a1c', ends: ['java'], run: 'java {}', tool: 'java', marks: ['pom.xml', 'build.gradle', 'build.gradle.kts'] },
   { id: 'php', name: 'PHP', sign: 'Ph', color: '#6169a8', ends: ['php'], run: 'php {}', tool: 'php', marks: ['composer.json'] },
-  { id: 'javascript', name: 'JavaScript', sign: 'JS', color: '#87730d', ends: ['js', 'mjs', 'cjs', 'jsx'], run: 'node {}', tool: 'node', marks: ['package.json'] },
+  { id: 'javascript', name: 'JavaScript', sign: 'JS', color: '#87730d', ends: ['js', 'mjs', 'cjs', 'jsx'], run: 'node {}', tool: 'node', marks: ['package.json'], helper: 'typescript' },
   { id: 'shell', name: 'Shell', sign: 'sh', color: '#61586e', ends: ['sh', 'bash', 'zsh'], run: 'bash {}', tool: 'bash' },
   { id: 'lua', name: 'Lua', sign: 'Lu', color: '#3a4fa3', ends: ['lua'], run: 'lua {}', tool: 'lua' },
   { id: 'perl', name: 'Perl', sign: 'Pl', color: '#476a8a', ends: ['pl'], run: 'perl {}', tool: 'perl' },

@@ -1,13 +1,14 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { type Context, Hono } from 'hono';
 import type { Entry, Found, Look, Project, Script, Seen, Start, Task, Text } from '../shared/code.ts';
 import { LANGUAGES, languageBy, languageOf, quoted } from '../shared/languages.ts';
 import { Refused, give, guard, home, inTurn, isIn, isThere, nameOf, said, trash, whole } from './disk.ts';
+import { login } from './env.ts';
 import { beginRepository, changesIn, committed, filesOf, headOf, ignoredOf, tools, topOf } from './git.ts';
+import { helpApi } from './help.ts';
 import { paths, writeFileAtomic } from './paths.ts';
 import { showPicture } from './previews.ts';
 import { PROJECTS, SCRIPTS } from './starters.ts';
@@ -172,7 +173,6 @@ async function search(folder: string, words: string, over: AbortSignal): Promise
 }
 
 // ---------- the programs that languages need
-const login = [os.userInfo().shell, '/bin/zsh', '/bin/sh'].find((s): s is string => { try { fs.accessSync(s!, fs.constants.X_OK); return true; } catch { return false; } }) ?? '/bin/sh';
 let missing: { at: number; which: Promise<string[]> } | null = null;
 /** Which are not on this computer. The setup of the user's own shell says where they are, as it does when something is run. */
 function missingTools() {
@@ -195,6 +195,7 @@ export function codeApi(may: (c: Context) => 'open' | 'locked' | null) {
   const app = new Hono();
   const fresh = { 'Cache-Control': 'no-store' };
   guard(app, may, () => {});
+  helpApi(app);
   app.get('/start', async (c) => c.json(await start(), 200, fresh));
   app.get('/missing', async (c) => c.json({ tools: await missingTools() }, 200, fresh));
   app.post('/look', async (c) => {

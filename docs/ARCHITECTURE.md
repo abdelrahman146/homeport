@@ -21,6 +21,9 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | Notes and code: reading and saving a text without losing another | `src/server/text.ts` |
 | Code: projects, searching, saving | `src/server/code.ts`, `src/server/git.ts` |
 | Code: the languages, and the first files of each | `src/shared/languages.ts`, `src/server/starters.ts` |
+| Code: mistakes, suggestions and definitions, on the server | `src/server/help.ts`, `src/server/lsp.ts` |
+| Code: the programs that understand languages, and installing them | `src/server/helpers.ts` |
+| Code: the same in the editor | `src/web/assist.ts`, `src/web/Assist.tsx` |
 | Code: its window | `src/web/Code.tsx` |
 | Code: the open files, old and new lines, what is run | `src/web/bench.ts`, `src/web/diff.ts`, `src/web/runner.ts` |
 | What the editors share, and what the terminals share | `src/web/writing.ts`, `src/web/screen.ts` |
@@ -98,6 +101,11 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 * Programs run in the shell of the user, so that they find the same tools as in the terminal. A second process of `terminal-host.ts` holds them, behind a socket file of its own, so they outlive a restart of Homeport and never mix with the terminals.
 * The same task in the same folder is only there once: running it again ends the one before.
 * The page keeps one editor and gives it the state of the file that is shown, so each file has its own cursor and undo. What is not saved is kept in the storage of the browser as well.
+* Mistakes, suggestions and definitions come from the language server of each language, the same that other editors use. One runs for each open project, three at most, and it ends after ten minutes without a question.
+* The page sends the text with each question, and after the first time only what changed. The helper sees the unsaved texts of the page that asks, and every other file as it is on the disk. When the server does not know a text, it answers 409 and gets the whole one.
+* Single scripts have no project around them. For TypeScript the helper is shown a `tsconfig.json` that is not on the disk. Go scripts that share a folder are each shown to it in a folder of their own. Nothing is written beside the scripts.
+* A helper is only installed when somebody presses the button. A project's own copy of TypeScript is never started, because looking at a file must not run what is in a project.
+* Another helper is one entry in `src/server/helpers.ts`, and its name with the languages it knows.
 * A new language is one entry in `src/shared/languages.ts`. With a first script for it in `starters.ts`, it can be chosen for new scripts.
 
 ## The terminal

@@ -8,6 +8,7 @@ import { Compartment, EditorSelection, EditorState, type Extension, RangeSet, Ra
 import { Decoration, EditorView, GutterMarker, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, lineNumberMarkers, lineNumbers } from '@codemirror/view';
 import type { Text } from '../shared/code.ts';
 import { languageOf } from '../shared/languages.ts';
+import { Assist, type Hooks, helperOf } from './assist.ts';
 import { chunksOf, textOf, type Woven } from './diff.ts';
 import { Failed, asker } from './parts.tsx';
 import { changeTo, colours, finderPanel, outside } from './writing.ts';
@@ -96,10 +97,11 @@ export class Bench {
   readonly files = new Map<string, OpenFile>();
   on: string | null = null;
   focused = false;
+  readonly assist: Assist;
   private readonly told: () => void;
   private writes = true; private wraps = false; private later: ReturnType<typeof setTimeout> | undefined;
   private readonly coming = new Map<string, Promise<OpenFile>>();
-  constructor(told: () => void) { this.told = told; this.host.className = 'bench'; this.view = new EditorView({ parent: this.host }); }
+  constructor(hooks: Hooks) { this.told = hooks.told; this.assist = new Assist(this, hooks); this.host.className = 'bench'; this.view = new EditorView({ parent: this.host }); }
 
   private extensions(name: string, text: string): Extension {
     const plain = !languageFor(name) && !languageOf(name);
@@ -108,12 +110,14 @@ export class Bench {
       gutter({ class: 'marks', markers: (view) => view.state.field(since).marks, initialSpacer: () => MARKS.added }), lineNumbers(), history(), drawSelection({ cursorBlinkRate: 1000 }), indentUnit.of(stepOf(text, name)), indentOnInput(), bracketMatching(), closeBrackets(),
       plain ? EditorView.perLineTextDirection.of(true) : [], search({ createPanel: finderPanel('Find in this file'), top: true }),
       EditorView.contentAttributes.of({ autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' }),
+      helperOf(name) ? this.assist.extension : [],
       keymap.of([...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap]),
       EditorView.updateListener.of((u) => {
         const file = this.on === null ? undefined : this.files.get(this.on);
         if (u.focusChanged && this.focused !== u.view.hasFocus) { this.focused = u.view.hasFocus; this.told(); }
         if (!file) return;
         file.state = u.state;
+        if (helperOf(file.path)) this.assist.updated(u);
         if (!u.docChanged) return;
         const dirty = !u.state.doc.eq(file.saved);
         clearTimeout(this.later);
@@ -148,7 +152,7 @@ export class Bench {
     return file;
   }
   /** Something about a file that is no writing. */
-  private change(file: OpenFile, effects: StateEffect<unknown>) { if (this.files.get(file.path) !== file) return; if (this.on === file.path) this.view.dispatch({ effects }); else file.state = file.state.update({ effects }).state; }
+  change(file: OpenFile, effects: StateEffect<unknown>) { if (this.files.get(file.path) !== file) return; if (this.on === file.path) this.view.dispatch({ effects }); else file.state = file.state.update({ effects }).state; }
   /** Marks what is different from the last commit. */
   async compare(file: OpenFile, head: string | null) {
     file.head = head;
@@ -161,9 +165,10 @@ export class Bench {
     if (before) { before.state = this.view.state; before.scroll = this.view.scrollSnapshot(); }
     const file = path === null ? undefined : this.files.get(path);
     this.on = file ? path : null;
-    if (!file) return;
+    if (!file) { this.assist.shown(); return; }
     this.view.setState(file.state);
     this.view.dispatch({ effects: [...this.how(file), ...(file.scroll ? [file.scroll] : [])] });
+    this.assist.shown();
   }
   private how(file: OpenFile) { const plain = !languageFor(baseOf(file.path)) && !languageOf(file.path); return [mode.reconfigure(modeOf(this.writes)), wrap.reconfigure(wrapOf(this.wraps || plain))]; }
   /** Whether it may be written in, and whether long lines go on below. */
@@ -173,6 +178,8 @@ export class Bench {
     const file = this.on === null ? undefined : this.files.get(this.on);
     if (file) this.view.dispatch({ effects: this.how(file) });
   }
+  /** Where the cursor is, or the first line that is seen when nobody writes. */
+  spot() { const { state } = this.view; const at = state.readOnly ? this.view.lineBlockAtHeight(this.view.scrollDOM.scrollTop + this.view.scrollDOM.clientHeight / 2 - this.view.documentPadding.top).from : state.selection.main.head; const l = state.doc.lineAt(at); return { line: l.number, column: at - l.from + 1 }; }
   jump(line: number, column = 1) {
     const { doc } = this.view.state; const l = doc.line(Math.max(1, Math.min(doc.lines, line))); const at = Math.min(l.to, l.from + Math.max(0, column - 1));
     this.view.dispatch({ selection: EditorSelection.cursor(at), effects: EditorView.scrollIntoView(at, { y: 'center' }) });
@@ -238,7 +245,7 @@ export class Bench {
     for (const file of [...this.files.values()]) { const to = other(file.path); if (to === file.path) continue; this.files.delete(file.path); drafts.put(file.path, null); if (this.on === file.path) this.on = to; file.path = to; this.files.set(to, file); this.keep(file); }
     this.told();
   }
-  end() { this.keepAll(); clearTimeout(this.later); this.view.destroy(); }
+  end() { this.assist.end(); this.keepAll(); clearTimeout(this.later); this.view.destroy(); }
 }
 
 // ---------- old and new lines in one text

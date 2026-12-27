@@ -142,7 +142,10 @@ code: true
 - **Changes** since the last commit are marked beside the lines, and shown with old and new lines together.
 - **Saving** is up to you: with the button or ⌘S. An orange dot marks what is not saved, and it is still there after you close the page. When a file was changed somewhere else meanwhile, you are asked which one to keep.
 - **Find** files and words in the whole project with ⌘P.
-- **On a phone** a file opens for reading. Edit brings the keyboard, with a row of the signs that code needs.
+- **Mistakes** are underlined while you write, with their number on top. **Suggestions** come with the import they need. ⌘-click a name to go to its definition, and back with the button above; point at it to read what it is.
+- **On a phone** a file opens for reading. Tap a name to see what it is and to go to its definition. Edit brings the keyboard, with a row of the signs that code needs.
+
+Mistakes, suggestions and definitions work for TypeScript, JavaScript and Go. Each needs a free program made for that language: TypeScript itself, and `gopls` from the Go team. Code offers to install it into `~/homeport/helpers` when you open such a file, and never does so on its own.
 
 With `files: true`, texts such as `.yml`, `.json` and `.txt` open here from the files, and so does every folder with "Open in Code".
 

@@ -187,7 +187,7 @@ async function uninstall() {
   if (port) await disconnect(port);
   await stopService(true);
   await quitTerminals();
-  for (const file of [commandFile(), paths.app, paths.run]) fs.rmSync(file, { recursive: true, force: true });
+  for (const file of [commandFile(), paths.app, paths.helpers, paths.run]) fs.rmSync(file, { recursive: true, force: true });
   console.log(`Removed. What is left is in ${paths.home}`);
 }
 
