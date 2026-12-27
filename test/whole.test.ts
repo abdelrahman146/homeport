@@ -27,12 +27,14 @@ apps:
 ${more}`);
 const launch = async () => {
   main = spawn(process.execPath, ['--import', 'tsx', path.join(root, 'src/server/main.ts')], { cwd: root, env: { ...process.env, HOMEPORT_HOME: home }, stdio: 'inherit' });
-  await until(() => call('/api/health').then((r) => r.status === 200, () => false), 'Homeport');
+  // In this order: after a crash, the nginx from before still answers until the new one takes its place.
   await until(() => { try { return JSON.parse(fs.readFileSync(paths.state, 'utf8')).pid === main.pid; } catch { return false; } }, 'its own nginx');
+  await until(() => call('/api/health').then((r) => r.status === 200, () => false), 'Homeport');
 };
 /** With a Host header of its own, which fetch does not allow. */
 const call = (url: string, { method = 'GET', headers = {}, body = '' as string | Buffer, host = `localhost:${port}`, at = port } = {}) => new Promise<{ status: number; headers: http.IncomingHttpHeaders; text: string; json: any }>((resolve, reject) => {
-  const req = http.request({ host: '127.0.0.1', port: at, path: url, method, headers: { host, ...(method !== 'GET' && { origin: `http://${host}`, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }), ...headers } }, (res) => {
+  // A connection for each request: nginx closes the open ones when the config changes.
+  const req = http.request({ agent: false, host: '127.0.0.1', port: at, path: url, method, headers: { host, ...(method !== 'GET' && { origin: `http://${host}`, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }), ...headers } }, (res) => {
     let text = '';
     res.on('data', (d) => { text += d; });
     res.on('end', () => resolve({ status: res.statusCode!, headers: res.headers, text, get json() { return JSON.parse(text); } }));
