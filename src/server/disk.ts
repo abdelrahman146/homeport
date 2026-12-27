@@ -9,6 +9,7 @@ import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import type { Context, Hono } from 'hono';
+import { favourites } from './favourites.ts';
 import { log } from './log.ts';
 
 /** What the windows that work with files have in common. */
@@ -94,6 +95,7 @@ export async function give(file: string, name: string) {
   // Most Macs do not tell "a" from "A", so there the new name of a file can be the file itself.
   if (other && !(other.ino === now.ino && other.dev === now.dev)) throw new Refused(409, `“${name}” is already there.`);
   await rename(file, to);
+  favourites.follow(file, to);
 }
 const TRASH = `ObjC.import('Foundation');
 function run(files) {
@@ -108,6 +110,7 @@ export async function trash(files: string[]) {
     const wrong = (JSON.parse(stdout) as string[]).find(Boolean);
     if (wrong) throw new Refused(403, wrong);
   }
+  for (const file of files) favourites.follow(file, null);
 }
 
 /** Lets only those in who may, and says what went wrong in words that help. */

@@ -6,8 +6,10 @@ import { type Context, Hono } from 'hono';
 import { ZipFile } from 'yazl';
 import { type Item, type Listing, type Place, type Places, showsAs } from '../shared/files.ts';
 import { Refused, give, guard, home, inTurn, isIn, isThere, mac, movable, nameOf, run, said, several, trash, upload, whole } from './disk.ts';
+import { favourites } from './favourites.ts';
 import { log } from './log.ts';
 import { measure, showPicture } from './previews.ts';
+import { namesChanged, search } from './search.ts';
 
 const CLOUD = path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs');
 
@@ -16,10 +18,13 @@ const KINDS: [Place['kind'], string][] = [['desktop', 'Desktop'], ['documents', 
 async function places(): Promise<Places> {
   const usual: Place[] = [{ kind: 'home', name: 'Home', path: home }, ...KINDS.map(([kind, name]) => ({ kind, name, path: path.join(home, name) })), ...(mac ? [{ kind: 'cloud' as const, name: 'iCloud Drive', path: CLOUD }] : [])];
   const there = await Promise.all(usual.map((p) => stat(p.path).then((s) => s.isDirectory(), () => false)));
-  // The drive of the computer itself is in there too, as a link.
-  const drives = mac ? (await readdir('/Volumes', { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && !d.name.startsWith('.')) : [];
-  return { places: [...usual.filter((_, i) => there[i]), ...drives.map((d): Place => ({ kind: 'drive', name: d.name, path: path.join('/Volumes', d.name) })), { kind: 'computer', name: mac ? 'This Mac' : 'This computer', path: path.parse(home).root }] };
+  return {
+    places: [...usual.filter((_, i) => there[i]), ...(await drives()).map((name): Place => ({ kind: 'drive', name, path: path.join('/Volumes', name) })), { kind: 'computer', name: mac ? 'This Mac' : 'This computer', path: path.parse(home).root }],
+    favourites: favourites.all().map((file) => ({ kind: 'favourite', name: path.basename(file) || file, path: file })),
+  };
 }
+/** The drive of the computer itself is in there too, as a link, and is left out. */
+const drives = async () => (mac ? (await readdir('/Volumes', { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name) : []);
 
 /** What Finder does not show either, though its name does not begin with a dot. */
 const UNSEEN = new Set(mac ? [path.join(home, 'Library'), ...['bin', 'cores', 'dev', 'etc', 'home', 'opt', 'private', 'sbin', 'tmp', 'usr', 'var', 'Volumes'].map((n) => `/${n}`)] : []);
@@ -63,6 +68,7 @@ async function move(files: string[], into: string) {
       if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
       await run('/bin/mv', ['-n', file, to]); // to another drive: copies everything, and only then takes the old one away
     }
+    favourites.follow(file, to);
   }
 }
 // ---------- downloading
@@ -124,7 +130,15 @@ function zip(files: string[]) {
   pack.on('error', (error: Error) => out.destroy(error));
   out.on('error', (error) => log.warn('files.zip', { error })).on('close', () => reading?.destroy());
   void (async () => {
-    for (const file of files) await add(file, path.basename(file) || 'Computer', true);
+    // What was found by searching can come from different folders and have the same name.
+    const taken = new Set<string>();
+    for (const file of files) {
+      const { name, ext } = path.parse(path.basename(file) || 'Computer');
+      let free = name + ext;
+      for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${name} ${n}${ext}`;
+      taken.add(free.toLowerCase());
+      await add(file, free, true);
+    }
     if (missing.length) pack.addBuffer(Buffer.from(`These could not be read, so they are not in here:\n\n${missing.join('\n')}\n`), 'Not included.txt');
     pack.end();
   })().catch((error: Error) => out.destroy(error));
@@ -138,9 +152,24 @@ export function filesApi(may: (c: Context) => 'open' | 'locked' | null) {
   const bundles = new Map<string, { files: string[]; until: number }>();
 
   // Whoever asks after a change has to see it.
-  guard(app, may, () => looking.clear());
+  guard(app, may, () => { looking.clear(); namesChanged(); });
   app.get('/places', async (c) => c.json(await places(), 200, { 'Cache-Control': 'no-store' }));
   app.get('/list', async (c) => c.json(await list(whole(c.req.query('path'))), 200, { 'Cache-Control': 'no-store' }));
+
+  /** Without a folder, it looks everywhere: at home, in iCloud Drive and on the other drives. */
+  app.get('/find', async (c) => {
+    const given = c.req.query('in');
+    const roots = given ? [whole(given)] : [home, ...(mac ? [CLOUD, ...(await drives()).map((name) => path.join('/Volumes', name))] : [])];
+    return c.json(await search({ words: c.req.query('words') ?? '', roots, hidden: c.req.query('hidden') === '1', skip: [...UNSEEN, ...(mac ? ['/System'] : ['/proc', '/sys', '/dev'])] }), 200, { 'Cache-Control': 'no-store' });
+  });
+  /** `at` is its place among the favourites, or null to take it away. */
+  app.post('/favourite', async (c) => {
+    const { path: given, at } = await said(c);
+    const file = whole(given);
+    if (at !== null && !(await stat(file)).isDirectory()) throw new Refused(400, 'This is not a folder.');
+    favourites.put(file, typeof at === 'number' ? at : at === null ? null : Infinity);
+    return c.json({ ok: true });
+  });
 
   app.get('/picture', (c) => showPicture(c, whole(c.req.query('path')), c.req.query('size')));
   app.get('/measure', async (c) => {

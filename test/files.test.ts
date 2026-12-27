@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import sharp, { type Color, type Sharp } from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Listing, Places } from '../src/shared/files.ts';
+import type { Found, Listing, Places } from '../src/shared/files.ts';
 import { freePort, freshHome, until } from './helpers.ts';
 
 /** Real files behind a real nginx, in a home folder made for this. */
@@ -175,6 +175,94 @@ describe('files', () => {
     expect((await post('trash', { paths: [] })).status).toBe(400);
     expect((await post('trash', { paths: [home] })).status).toBe(403);
     expect(fs.existsSync(home)).toBe(true);
+  });
+});
+
+describe('favourites', () => {
+  const all = async () => ((await (await call('files/places')).json()) as Places).favourites.map((p) => [p.kind, p.name, p.path]);
+  const made = (name: string) => { fs.mkdirSync(at('fav', name, 'deep'), { recursive: true }); return at('fav', name); };
+  it('are kept in the order the person gives them, and only folders', async () => {
+    const [a, b, c] = ['a', 'b', 'c'].map(made) as [string, string, string];
+    expect(await all()).toEqual([]);
+    for (const p of [a, b, c, a]) expect((await post('favourite', { path: p, at: 9 })).status).toBe(200);
+    expect(await all()).toEqual([['favourite', 'b', b], ['favourite', 'c', c], ['favourite', 'a', a]]);
+    await post('favourite', { path: a, at: 0 }); await post('favourite', { path: c, at: null });
+    expect((await all()).map(([, name]) => name)).toEqual(['a', 'b']);
+    expect((await post('favourite', { path: put(at('fav', 'file.txt')), at: 0 })).status).toBe(400);
+    expect((await post('favourite', { path: at('fav', 'nowhere'), at: 0 })).status).toBe(404);
+    expect((await post('favourite', { path: 'a', at: 0 })).status).toBe(400);
+    expect((await call('files/favourite', { method: 'POST', headers: { cookie: '' }, body: '{}' })).status).toBe(401);
+  });
+  it('follow a folder to its new name and place, and can be taken away when it is gone', async () => {
+    await post('favourite', { path: at('fav', 'a', 'deep'), at: 0 });
+    await post('rename', { path: at('fav', 'a'), name: 'z' });
+    expect((await all()).map(([, , p]) => p)).toEqual([at('fav', 'z', 'deep'), at('fav', 'z'), at('fav', 'b')]);
+    await post('move', { paths: [at('fav', 'z')], into: at('fav', 'b') });
+    expect((await all()).map(([, , p]) => p)).toEqual([at('fav', 'b', 'z', 'deep'), at('fav', 'b', 'z'), at('fav', 'b')]);
+    fs.rmSync(at('fav', 'b'), { recursive: true });
+    expect(await all()).toHaveLength(3);
+    for (const p of ['b/z/deep', 'b/z', 'b']) expect((await post('favourite', { path: at('fav', p), at: null })).status).toBe(200);
+    expect(await all()).toEqual([]);
+  });
+});
+
+describe('searching', () => {
+  const ask = async (words: string, more: Record<string, string> = { in: at('find') }) => {
+    let found: Found;
+    do { const r = await call(`files/find?${new URLSearchParams({ words, ...more })}`); expect(r.status).toBe(200); found = (await r.json()) as Found; } while (!found.over);
+    return found;
+  };
+  const names = async (words: string, more?: Record<string, string>) => (await ask(words, more)).items.map((i) => i.path.slice(at('find').length + 1));
+  beforeAll(() => {
+    for (const f of ['Budget.csv', 'Trips/Budget 2025.csv', 'Trips/Summer/My budget.txt', 'Trips/Summer/rebudgeted.txt', 'Trips/Summer/Café Zürich.jpg', 'Trips/كتاب الرحلة.pdf', 'app/node_modules/budget/index.js', '.secret/budget.key', 'Tool.app/Contents/budget.plist']) put(at('find', f));
+    fs.symlinkSync(at('find', 'Trips'), at('find', 'Trips', 'round')); fs.symlinkSync('/nowhere', at('find', 'budget lost'));
+  });
+  it('finds names in every folder, the best ones first', async () => {
+    expect(await names('budget')).toEqual(['Budget.csv', 'Trips/Budget 2025.csv', 'Trips/Summer/My budget.txt', 'Trips/Summer/rebudgeted.txt']);
+    expect((await ask('budget')).items[0]).toMatchObject({ name: 'Budget.csv', path: at('find', 'Budget.csv'), folder: false, size: 1, count: null, hidden: false });
+    expect(await names('BUDGET 2025')).toEqual(['Trips/Budget 2025.csv']);
+    expect((await names('summer budget')).sort()).toEqual(['Trips/Summer/My budget.txt', 'Trips/Summer/rebudgeted.txt']);
+    expect(await names('.csv')).toHaveLength(2);
+    expect((await ask('trips')).items[0]).toMatchObject({ name: 'Trips', folder: true });
+    expect(await names('nothing like it')).toEqual([]);
+    expect(await names('  ')).toEqual([]);
+  });
+  it('does not mind accents, and knows every script', async () => {
+    expect(await names('cafe zurich')).toEqual(['Trips/Summer/Café Zürich.jpg']);
+    expect(await names('الرحله')).toEqual(['Trips/كتاب الرحلة.pdf']);
+  });
+  it('shows what is hidden only when asked, and never goes through what programs made', async () => {
+    const hidden = await names('budget', { in: at('find'), hidden: '1' });
+    expect(hidden).toContain('.secret/budget.key');
+    expect(hidden.some((n) => /node_modules|Tool\.app/.test(n))).toBe(false);
+    expect(await names('budget', { in: at('find', 'app', 'node_modules') })).toEqual(['app/node_modules/budget']);
+  });
+  it('looks everywhere without a folder', async () => {
+    expect(await names('café zürich', {})).toEqual(['Trips/Summer/Café Zürich.jpg']);
+  });
+  it('knows at once what was changed here', async () => {
+    expect(await names('fresh')).toEqual([]);
+    await upload(at('find'), 'fresh.txt', 'x');
+    expect(await names('fresh')).toEqual(['fresh.txt']);
+    await post('rename', { path: at('find', 'fresh.txt'), name: 'fresher.txt' });
+    expect(await names('fresh')).toEqual(['fresher.txt']);
+  });
+  it('says when there is more than it shows', async () => {
+    for (let i = 0; i < 230; i++) put(at('find', 'many', `leaf ${i}.txt`));
+    await post('folder', { into: at('find'), name: 'to read the names again' });
+    const found = await ask('leaf');
+    expect([found.items.length, found.more]).toEqual([200, true]);
+  });
+  it('is only for the admin, and wants a whole path', async () => {
+    expect((await call('files/find?words=budget', { headers: { cookie: '' } })).status).toBe(401);
+    expect((await call('files/find?words=budget&in=Documents')).status).toBe(400);
+  });
+  it('packs files with the same name together', async () => {
+    const twins = [put(at('find', 'one', 'twin.txt'), '1'), put(at('find', 'two', 'Twin.txt'), '2')];
+    const { id } = await post('bundle', { paths: twins });
+    fs.writeFileSync(at('got.zip'), Buffer.from(await (await call(`files/download?bundle=${id}`)).arrayBuffer()));
+    execFileSync('ditto', ['-x', '-k', at('got.zip'), at('twins')]);
+    expect(fs.readdirSync(at('twins')).sort()).toEqual(['Twin 2.txt', 'twin.txt']);
   });
 });
 

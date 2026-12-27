@@ -25,7 +25,7 @@ your phone → Tailscale (https) → nginx ─┬─ /              the dashboar
 - **One file to configure.** Add an app to `config.yaml` and save. It is there.
 - **Start and stop apps from anywhere.** From the dashboard with a password, or from the terminal.
 - **Feels like an operating system.** A glass dock, gestures, a control centre, and seven moving backgrounds whose light follows your day.
-- **Your files, if you want them.** Look around in the folders of your Mac, download and upload, from the sofa or from the train.
+- **Your files, if you want them.** Find any file by its name, look around in the folders of your Mac, download and upload, from the sofa or from the train.
 - **Notes, if you want them.** Write on the laptop, go on writing on the phone. They stay plain Markdown files on your Mac.
 - **Code, if you want it.** Read projects, make small fixes, run them and their tests, from the sofa as well. Everything runs on your Mac.
 - **A terminal, if you want one.** The command line of your Mac in a window or on your phone, with shells that go on when you close it.
@@ -102,11 +102,13 @@ files: true
 This puts the folders of your Mac into the dock, as far as the user Homeport runs as may see them.
 
 - **Look at it first.** Photos, videos, music and PDFs open right there, on a phone as well: swipe to the next one, pinch to zoom. Also shown are HEIC, TIFF, Photoshop and the RAW files of most cameras. Your browser has to know the video, so MP4 and MOV work and MKV and AVI do not. In a PDF you cannot select text or follow links.
+- **Find** a file by its name, everywhere or only in the folder you are in. A few letters are enough, accents do not matter, and words from the names of its folders help: `trip budget` finds `Trip/Budget.csv`. On a computer, press ⌘F. It looks through your home folder, iCloud Drive and other drives, and leaves out what programs keep for themselves, such as `Library` and `node_modules`.
+- **Favourites** keep the folders you use most at hand, the same ones on every device. Choose "Add to favourites" in the menu of a folder. They stay right when you rename or move the folder here.
 - **Download** a file, or a whole folder and several files at once as a zip. An interrupted download of a file can go on where it stopped.
 - **Upload** as many files as you like, of any size. On a computer you can drop them into the window. Nothing is ever replaced: a second `Photo.jpg` becomes `Photo 2.jpg`. A phone has to stay on this page until the upload is done.
 - **Tidy up.** Make folders, rename and move. What you delete goes to the Trash of the Mac and stays there until you empty it.
 - **Open in Terminal** begins a shell in that folder, if the terminal is on too.
-- **macOS asks on the Mac's own screen** the first time Homeport opens protected folders such as Desktop, Documents or Downloads. To allow all of them, add `node` to System Settings → Privacy & Security → Full Disk Access.
+- **macOS asks on the Mac's own screen** the first time Homeport opens protected folders such as Desktop, Documents or Downloads, also when a search goes through them. To allow all of them, add `node` to System Settings → Privacy & Security → Full Disk Access.
 
 > [!WARNING]
 > Whoever gets in can read, change and take everything your user can on that Mac, so only the admin can open the files. Choose a strong password, on the Mac, with `homeport password`. The files are off until you turn them on.

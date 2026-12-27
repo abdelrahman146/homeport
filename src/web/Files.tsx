@@ -1,11 +1,12 @@
 import { type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { type Item, type Listing, type Place, type Places, showsAs } from '../shared/files.ts';
+import { flushSync } from 'react-dom';
+import { type Found, type Hit, type Item, type Listing, type Place, type Places, showsAs } from '../shared/files.ts';
 import { isText } from '../shared/languages.ts';
-import { isNote } from '../shared/notes.ts';
+import { fold, isNote, marksIn } from '../shared/notes.ts';
 import { Preview, type PreviewActs, Thumb } from './Preview.tsx';
 import { Switch } from './Settings.tsx';
 import { Draw, type Drawn, Picture } from './drawings.tsx';
-import { Doing, type Failed, Sheet, abc, asker, things } from './parts.tsx';
+import { Doing, type Failed, Marked, Sheet, abc, asker, things } from './parts.tsx';
 import { hourCycleOf, useSettings } from './settings.ts';
 import { uploads, useUploads } from './uploads.ts';
 import { useWindow } from './window.ts';
@@ -26,6 +27,7 @@ async function download(paths: string[]) {
 
 // ---------- paths and words
 const join = (folder: string, name: string) => (folder.endsWith('/') ? folder : `${folder}/`) + name;
+const nameIn = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 const parentOf = (folder: string) => folder.slice(0, folder.lastIndexOf('/')) || '/';
 const isIn = (inner: string, outer: string) => inner === outer || inner.startsWith(outer.endsWith('/') ? outer : `${outer}/`);
 const closest = (folder: string, places: Place[]) => places.filter((p) => isIn(folder, p.path)).sort((a, b) => b.path.length - a.path.length)[0];
@@ -68,11 +70,20 @@ const inOrder = (items: Item[], { by, down, hidden }: Look) => items.filter((i) 
 const MANY = 1000;
 
 /** What the browser remembers for each step, so that its back button leads through the folders. */
-interface Step { own?: boolean; deep?: number; folder?: string; from?: string; /** The name of the file that is shown large. */ file?: string }
+interface Step {
+  own?: boolean; deep?: number; folder?: string; from?: string;
+  /** The name of the file that is shown large. */
+  file?: string;
+  /** What is searched for, and whether only in this folder. */
+  words?: string; near?: boolean;
+  /** Came here from what a search found. */
+  found?: boolean;
+}
 const step = () => (history.state ?? {}) as Step;
 const isHere = () => location.hash === '#files';
 
-type Asked = { what: 'menu'; item: Item; x: number; y: number } | { what: 'look'; x: number; y: number } | { what: 'name'; item: Item | null } | { what: 'trash'; names: string[] } | { what: 'move'; names: string[] };
+/** Things are told apart by their paths, because a search finds the same name in several folders. */
+type Asked = { what: 'menu'; item: Hit; x: number; y: number } | { what: 'look'; x: number; y: number } | { what: 'favourite'; place: Place; x: number; y: number } | { what: 'name'; item: Hit | null } | { what: 'trash'; paths: string[] } | { what: 'move'; paths: string[] };
 
 export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onSignedOut }: { open: boolean; terminal: boolean; onTerminal: (folder: string) => void; /** Opens a Markdown file in the notes, when they are turned on. */ onNote: ((path: string) => void) | null; /** Opens a text or a whole folder in Code, when that is turned on. */ onCode: ((path: string, folder: boolean) => void) | null; onClose: () => void; onSignedOut: () => void }) {
   const { clock } = useSettings();
@@ -80,8 +91,9 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
   const frame = useRef<HTMLElement>(null);
   const { phone, full, setFull, drag, bar } = useWindow(frame, open);
   const [places, setPlaces] = useState<Place[]>([]);
+  const [favourites, setFavourites] = useState<Place[]>([]);
   /** Where this is: a path, or '' for the places to start from, which only a phone shows by themselves. */
-  const [at, setAt] = useState<{ folder: string; from: string | undefined; deep: number; file: string | undefined }>({ folder: '', from: undefined, deep: 1, file: undefined });
+  const [at, setAt] = useState<{ folder: string; from: string | undefined; deep: number; file: string | undefined; words: string | undefined; near: boolean; found: boolean }>({ folder: '', from: undefined, deep: 1, file: undefined, words: undefined, near: false, found: false });
   const [furthest, setFurthest] = useState(1);
   const [items, setItems] = useState<{ folder: string; all: Item[] } | null>(null);
   const [wrong, setWrong] = useState<string | null>(null);
@@ -95,6 +107,7 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
   const [all, setAll] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const chooser = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const lately = useRef(new Map<string, { all: Item[]; text: string; top: number }>());
   const anchor = useRef<string | null>(null);
   const press = useRef('mouse');
@@ -105,24 +118,44 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
   now.current = folder;
 
   // ---------- where to
-  const arrive = useCallback(() => { const s = step(); setAt({ folder: s.folder ?? '', from: s.from, deep: s.deep ?? 1, file: s.file }); setPicked(new Set()); setPicking(false); setAsked(null); setAll(false); }, []);
-  const go = useCallback((to: string, instead = false) => {
+  const typed = useRef<{ timer: ReturnType<typeof setTimeout>; part: Step } | null>(null);
+  const arrive = useCallback(() => { const s = step(); clearTimeout(typed.current?.timer); typed.current = null; setAt({ folder: s.folder ?? '', from: s.from, deep: s.deep ?? 1, file: s.file, words: s.words, near: s.near === true, found: s.found === true }); setPicked(new Set()); setPicking(false); setAsked(null); setAll(false); }, []);
+  /** Browsers only allow a few changes in a short time, so what is typed goes into the history after a moment, or before anything else does. */
+  const keepWords = useCallback(() => { const last = typed.current; clearTimeout(last?.timer); typed.current = null; if (last && isHere() && step().words !== undefined) history.replaceState({ ...step(), ...last.part }, '', '#files'); }, []);
+  const seek = useCallback((words: string, near: boolean) => {
     const s = step();
-    if (to === now.current) { setAsked(null); return; }
-    const next: Step = instead ? { ...s, folder: to, from: undefined, file: undefined } : { own: true, deep: (s.deep ?? 1) + 1, folder: to, from: s.folder ?? '' };
+    if (s.words === undefined) {
+      const next: Step = { own: true, deep: (s.deep ?? 1) + 1, folder: now.current, from: s.from, words, near };
+      history.pushState(next, '', '#files');
+      setFurthest(next.deep!);
+      arrive();
+      return;
+    }
+    clearTimeout(typed.current?.timer);
+    typed.current = { part: { words, near }, timer: setTimeout(keepWords, 350) };
+    setPicked(new Set());
+    setAt((old) => ({ ...old, words, near }));
+  }, [arrive, keepWords]);
+  const go = useCallback((to: string, instead = false) => {
+    keepWords();
+    const s = step();
+    const searched = s.words !== undefined;
+    if (to === now.current && !searched) { setAsked(null); return; }
+    const next: Step = instead ? { own: s.own, deep: s.deep, folder: to } : { own: true, deep: (s.deep ?? 1) + 1, folder: to, ...(searched ? { found: true } : { from: s.folder ?? '' }) };
     history[instead ? 'replaceState' : 'pushState'](next, '', '#files');
     if (!instead) setFurthest(next.deep!);
     arrive();
-  }, [arrive]);
-  /** Shows a file. Going back from there leads to the folder, however many were looked at in between. */
-  const view = useCallback((name: string) => {
+  }, [arrive, keepWords]);
+  /** Shows a file. Going back from there leads to the folder, or to what was found, however many were looked at in between. */
+  const view = useCallback((name: string, inside = now.current) => {
+    keepWords();
     const s = step();
     if (s.file !== undefined) { history.replaceState({ ...s, file: name }, '', '#files'); setAt((old) => ({ ...old, file: name })); return; }
-    const next: Step = { ...s, own: true, deep: (s.deep ?? 1) + 1, folder: now.current, file: name };
+    const next: Step = { own: true, deep: (s.deep ?? 1) + 1, folder: inside, file: name, ...(s.words === undefined ? { from: s.from, found: s.found } : { found: true }) };
     history.pushState(next, '', '#files');
     setFurthest(next.deep!);
     arrive();
-  }, [arrive]);
+  }, [arrive, keepWords]);
   const current = useRef(at.folder);
   current.current = at.folder;
   useEffect(() => {
@@ -134,13 +167,15 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
     return () => removeEventListener('popstate', back);
   }, [open, arrive]);
   const way = useMemo(() => wayTo(folder, places), [folder, places]);
-  /** One up, or back to the start when that is where this began. */
-  const above = at.from === '' || way.length < 2 ? { name: 'Files', path: '' } : way.at(-2)!;
-  const goUp = () => { if (at.from === above.path) history.back(); else go(above.path, true); };
+  const searches = at.words !== undefined;
+  /** One up, or back to where this began: the start, or a search. */
+  const above = searches ? { name: way.at(-1)?.name ?? 'Files', path: at.folder } : at.found ? { name: 'Search', path: '' } : at.from === '' || way.length < 2 ? { name: 'Files', path: '' } : way.at(-2)!;
+  const goUp = () => { if (searches || at.found || at.from === above.path) history.back(); else go(above.path, true); };
 
   // ---------- what is there
   const fail = useCallback((error: unknown) => { if ((error as Failed).status === 401) onSignedOut(); else setNote({ text: (error as Error).message, bad: true }); }, [onSignedOut]);
-  useEffect(() => { if (open) ask<Places>('places').then((p) => setPlaces(p.places), fail); }, [open, fail]);
+  const readPlaces = useCallback(() => ask<Places>('places').then((p) => { setPlaces(p.places); setFavourites(p.favourites); }, fail), [fail]);
+  useEffect(() => { if (open) void readPlaces(); }, [open, readPlaces]);
   /** Which folder is being read, and the how-many-eth reading this is: only the last one counts. */
   const reading = useRef<{ which: string | null; turn: number }>({ which: null, turn: 0 });
   const load = useCallback(async (which: string, anew = false) => {
@@ -176,77 +211,137 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', again); uploads.arrived.delete(arrived); };
   }, [open, folder, load]);
   const here = items?.folder === folder ? items.all : null;
-  const seen = useMemo(() => (here ? inOrder(here, how) : []), [here, how]);
-  const shows = useMemo(() => seen.filter((i) => !i.folder && i.size > 0 && showsAs(i.name)), [seen]);
+  const inside = useMemo(() => (here ? inOrder(here, how).map((i): Hit => ({ ...i, path: join(folder, i.name) })) : []), [here, how, folder]);
+  const shows = useMemo(() => inside.filter((i) => !i.folder && i.size > 0 && showsAs(i.name)), [inside]);
+
+  // ---------- searching
+  const wanted = (at.words ?? '').trim();
+  const finding = wanted !== '';
+  const [found, setFound] = useState<(Found & { words: string }) | null>(null);
+  const [lost, setLost] = useState<string | null>(null);
+  /** Goes up when something was changed, to search again. */
+  const [turn, setTurn] = useState(0);
+  const foundTop = useRef(0);
+  const searchIn = at.near ? folder : '';
+  useEffect(() => { if (open && at.words !== undefined && !finding) { setFound(null); foundTop.current = 0; } }, [open, at.words, finding]);
+  useEffect(() => {
+    if (!open || !finding) return;
+    let gone = false; let timer: ReturnType<typeof setTimeout>; let times = 0;
+    const next = async () => {
+      try {
+        const answer = await ask<Found>(`find?${new URLSearchParams({ words: wanted, ...(searchIn && { in: searchIn }), ...(how.hidden && { hidden: '1' }) })}`);
+        if (gone) return;
+        setFound({ ...answer, words: wanted }); setLost(null);
+        if (!answer.over) timer = setTimeout(() => void next(), Math.min(3000, 300 + times++ * 150));
+      } catch (error) { if (gone) return; if ((error as Failed).status === 401) onSignedOut(); else { setFound(null); setLost((error as Error).message); } }
+    };
+    timer = setTimeout(() => void next(), 130);
+    return () => { gone = true; clearTimeout(timer); };
+  }, [open, finding, wanted, searchIn, how.hidden, turn, onSignedOut]);
+  const seen = finding ? (found?.items ?? NONE) : inside;
+  const focusField = useCallback(() => { field.current?.focus(); field.current?.select(); }, []);
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: globalThis.KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === 'f' && field.current && !document.querySelector('dialog[open], .files .preview')) { e.preventDefault(); focusField(); } };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [open, focusField]);
+  /** A thing to point out in its folder, once that is there. */
+  const toShow = useRef<string | null>(null);
+  const reveal = (path: string) => { toShow.current = path; go(parentOf(path)); };
+  useEffect(() => {
+    const path = toShow.current;
+    if (!path || finding || !here || parentOf(path) !== folder) return;
+    toShow.current = null;
+    const index = inside.findIndex((i) => i.path === path);
+    if (index < 0) return;
+    flushSync(() => { if (index >= MANY) setAll(true); setPicked(new Set([path])); });
+    const button = [...(scroller.current?.querySelectorAll<HTMLElement>('.what') ?? [])].find((b) => b.dataset.path === path);
+    button?.focus({ preventScroll: true }); button?.scrollIntoView({ block: 'center' });
+  }, [finding, here, folder, inside]);
   const large = at.file === undefined ? null : (here?.find((i) => i.name === at.file) ?? null);
   useEffect(() => { if (open && at.file !== undefined && here && !large) history.back(); }, [open, at.file, here, large]);
   /** Back in the folder, the keyboard goes on from the file that was shown. */
   const wasLarge = useRef<string | undefined>(undefined);
   useEffect(() => {
     const name = wasLarge.current;
-    wasLarge.current = at.file;
+    wasLarge.current = at.file === undefined ? undefined : join(folder, at.file);
     if (!open || at.file !== undefined || name === undefined) return;
-    const button = [...(scroller.current?.querySelectorAll<HTMLElement>('.what') ?? [])].find((b) => b.dataset.name === name);
+    const button = [...(scroller.current?.querySelectorAll<HTMLElement>('.what') ?? [])].find((b) => b.dataset.path === name);
     button?.focus({ preventScroll: true }); button?.scrollIntoView({ block: 'nearest' });
-  }, [open, at.file]);
+  }, [open, at.file, folder]);
   const shown = all ? seen : seen.slice(0, MANY);
   const has = here !== null;
-  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = lately.current.get(folder)?.top ?? 0; }, [folder, has]);
+  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = finding ? foundTop.current : (lately.current.get(folder)?.top ?? 0); }, [folder, has, finding]);
   useEffect(() => { if (!note || note.bad) return; const timer = setTimeout(() => setNote(null), 4000); return () => clearTimeout(timer); }, [note]);
   const change = (part: Partial<Look>) => setHow((h) => { const next = { ...h, ...part }; try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* until the page is closed */ } return next; });
 
   // ---------- what can be done
-  const pathsOf = (names: string[]) => names.map((n) => join(folder, n));
   /** Only what is still there and can be seen. */
-  const chosen = seen.filter((i) => picked.has(i.name)).map((i) => i.name);
-  const fetchThem = (names: string[]) => { setAsked(null); if (names.length) { setPicking(false); download(pathsOf(names)).then(() => setPicked(new Set()), fail); } };
-  /** After a change: says it, and shows the folder as it is now. */
+  const chosen = seen.filter((i) => picked.has(i.path)).map((i) => i.path);
+  const fetchThem = (paths: string[]) => { setAsked(null); if (paths.length) { setPicking(false); download(paths).then(() => setPicked(new Set()), fail); } };
+  /** After a change: says it, and shows everything as it is now. */
   const done = (text: string, gone: string[] = [], named?: { from: string; to: string }) => {
+    const large = at.file === undefined ? null : join(folder, at.file);
     // What is shown large goes on to its new name, or to the next one.
-    if (at.file && named?.from === at.file) { setItems((old) => old && { ...old, all: old.all.map((i) => (i.name === named.from ? { ...i, name: named.to } : i)) }); view(named.to); }
-    if (at.file && gone.includes(at.file)) { const i = shows.findIndex((x) => x.name === at.file); const next = shows[i + 1] ?? shows[i - 1]; setItems((old) => old && { ...old, all: old.all.filter((x) => !gone.includes(x.name)) }); if (i >= 0 && next) view(next.name); else history.back(); }
-    setAsked(null); setPicked(new Set()); setPicking(false); setNote({ text, bad: false }); void load(folder, true);
+    if (large && named?.from === large) { const to = nameIn(named.to); setItems((old) => old && { ...old, all: old.all.map((i) => (i.name === at.file ? { ...i, name: to } : i)) }); view(to); }
+    if (large && gone.includes(large)) { const i = shows.findIndex((x) => x.path === large); const next = shows[i + 1] ?? shows[i - 1]; setItems((old) => old && { ...old, all: old.all.filter((x) => !gone.includes(join(folder, x.name))) }); if (i >= 0 && next) view(next.name); else history.back(); }
+    setFound((old) => old && { ...old, items: old.items.flatMap((i) => (gone.includes(i.path) ? [] : i.path === named?.from ? [{ ...i, path: named.to, name: nameIn(named.to) }] : [i])) });
+    setAsked(null); setPicked(new Set()); setPicking(false); setNote({ text, bad: false }); void load(folder, true); setTurn((n) => n + 1);
+    if (gone.length || named) void readPlaces(); // a favourite can be among them
   };
-  const put = (list: FileList | File[]) => { if (folder) uploads.add([...list], folder); };
-  const pick = (name: string, e?: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
+  const star = (path: string, place: number | null) => {
+    setAsked(null);
+    ask('favourite', { path, at: place }).then(readPlaces).then(() => { if (place === null || !favourites.some((f) => f.path === path)) setNote({ text: place === null ? `“${nameIn(path)}” is not a favourite any more.` : `“${nameIn(path)}” is a favourite now.`, bad: false }); }, fail);
+  };
+  const put = (list: FileList | File[]) => { if (folder && !searches) uploads.add([...list], folder); };
+  const pick = (path: string, e?: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
     if (e?.shiftKey && anchor.current) {
-      const [a, b] = [seen.findIndex((i) => i.name === anchor.current), seen.findIndex((i) => i.name === name)];
-      if (a >= 0) { setPicked(new Set(seen.slice(Math.min(a, b), Math.max(a, b) + 1).map((i) => i.name))); return; }
+      const [a, b] = [seen.findIndex((i) => i.path === anchor.current), seen.findIndex((i) => i.path === path)];
+      if (a >= 0) { setPicked(new Set(seen.slice(Math.min(a, b), Math.max(a, b) + 1).map((i) => i.path))); return; }
     }
-    anchor.current = name;
-    setPicked((old) => { if (!picking && !e?.metaKey && !e?.ctrlKey) return new Set([name]); const next = new Set(old); if (!next.delete(name)) next.add(name); return next; });
+    anchor.current = path;
+    setPicked((old) => { if (!picking && !e?.metaKey && !e?.ctrlKey) return new Set([path]); const next = new Set(old); if (!next.delete(path)) next.add(path); return next; });
   };
-  const menuAt = (item: Item, x: number, y: number) => { if (!picked.has(item.name)) { setPicked(phone ? new Set() : new Set([item.name])); anchor.current = item.name; } setAsked({ what: 'menu', item, x, y }); };
-  const openFile = (item: Item) => { if (onNote && isNote(item.name)) onNote(join(folder, item.name)); else if (onCode && isText(item.name)) onCode(join(folder, item.name), false); else view(item.name); };
+  const menuAt = (item: Hit, x: number, y: number) => { if (!picked.has(item.path)) { setPicked(phone ? new Set() : new Set([item.path])); anchor.current = item.path; } setAsked({ what: 'menu', item, x, y }); };
+  const openIt = (item: Hit) => { if (item.folder) go(item.path); else if (onNote && isNote(item.name)) { keepWords(); onNote(item.path); } else if (onCode && isText(item.name)) { keepWords(); onCode(item.path, false); } else view(item.name, parentOf(item.path)); };
+  /** Enter was pressed before these words were looked for: the best one opens as soon as it is there. */
+  const entered = useRef<string | null>(null);
+  useEffect(() => {
+    if (entered.current === null || (finding && found?.words !== wanted)) return;
+    const first = entered.current === wanted ? found?.items[0] : undefined;
+    entered.current = null;
+    if (first && open) openIt(first);
+  });
   const act = {
-    click(item: Item, e: MouseEvent) {
-      if (picking) { pick(item.name, e); return; }
+    click(item: Hit, e: MouseEvent) {
+      if (picking) { pick(item.path, e); return; }
       const mouse = press.current === 'mouse' && e.detail > 0;
       // Safari does not do this by itself, and then the space bar would do nothing.
       if (mouse) (e.currentTarget as HTMLElement).focus({ preventScroll: true });
-      if (mouse && (e.metaKey || e.ctrlKey || e.shiftKey || e.detail === 1)) { pick(item.name, e); return; }
-      if (item.folder) go(join(folder, item.name)); else openFile(item);
+      if (mouse && (e.metaKey || e.ctrlKey || e.shiftKey || e.detail === 1)) { pick(item.path, e); return; }
+      openIt(item);
     },
-    menu(item: Item, e: MouseEvent) { e.preventDefault(); const b = e.currentTarget.getBoundingClientRect(); menuAt(item, e.clientX || b.left, e.clientY || b.bottom); },
-    get(item: Item) { fetchThem([item.name]); },
+    menu(item: Hit, e: MouseEvent) { e.preventDefault(); const b = e.currentTarget.getBoundingClientRect(); menuAt(item, e.clientX || b.left, e.clientY || b.bottom); },
+    get(item: Hit) { fetchThem([item.path]); },
   };
   const latest = useRef(act);
   latest.current = act;
   const calls = useMemo<typeof act>(() => ({ click: (i, e) => latest.current.click(i, e), menu: (i, e) => latest.current.menu(i, e), get: (i) => latest.current.get(i) }), []);
   const keys = (e: KeyboardEvent) => {
-    if (asked || !here || at.file !== undefined) return;
+    if (asked || at.file !== undefined || (e.target as Element).matches('input')) return;
     const on = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.item');
-    if (e.key === 'Escape') { setPicked(new Set()); setPicking(false); }
-    else if ((e.metaKey || e.ctrlKey) && e.key === 'a') { e.preventDefault(); setPicked(new Set(seen.map((i) => i.name))); }
-    else if ((e.metaKey || e.ctrlKey) && e.key === 'Backspace' && chosen.length) { e.preventDefault(); setAsked({ what: 'trash', names: chosen }); }
+    if (e.key === 'Escape') { if (searches && !picked.size) history.back(); setPicked(new Set()); setPicking(false); }
+    else if ((e.metaKey || e.ctrlKey) && e.key === 'a') { e.preventDefault(); setPicked(new Set(seen.map((i) => i.path))); }
+    else if ((e.metaKey || e.ctrlKey) && e.key === 'Backspace' && chosen.length) { e.preventDefault(); setAsked({ what: 'trash', paths: chosen }); }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const next = on ? (e.key === 'ArrowDown' ? on.nextElementSibling : on.previousElementSibling) : scroller.current?.querySelector('.item');
       const button = next?.querySelector<HTMLElement>('.what');
-      if (button) { e.preventDefault(); button.focus(); button.scrollIntoView({ block: 'nearest' }); pick(button.dataset.name!); }
+      if (button) { e.preventDefault(); button.focus(); button.scrollIntoView({ block: 'nearest' }); pick(button.dataset.path!); }
     }
   };
   const drop = {
-    onDragOver: (e: DragEvent) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); e.dataTransfer.dropEffect = folder ? 'copy' : 'none'; setOver(!!folder); },
+    onDragOver: (e: DragEvent) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); const takes = !!folder && !searches; e.dataTransfer.dropEffect = takes ? 'copy' : 'none'; setOver(takes); },
     onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); },
     onDrop: (e: DragEvent) => {
       e.preventDefault(); setOver(false);
@@ -261,26 +356,64 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
 
   const spot = (e: MouseEvent) => { const b = e.currentTarget.getBoundingClientRect(); return { x: b.left, y: b.bottom + 4 }; };
   const upload = () => chooser.current?.click();
-  const placeNow = closest(folder, places);
+  const placeNow = searches ? undefined : closest(folder, [...favourites, ...places]);
+  /** Two favourites with the same name also say where they are. */
+  const twice = (p: Place) => p.kind === 'favourite' && favourites.some((f) => f !== p && f.name === p.name) && <small dir="auto">{nameIn(parentOf(p.path))}</small>;
   const several = picking || chosen.length > 1;
   const tool = (it: Drawn, label: string, onClick: (e: MouseEvent) => void, off = false) => <button type="button" className="tool" aria-label={label} title={phone ? undefined : label} disabled={off} onClick={onClick}><Draw it={it} /></button>;
-  const say = (names: string[]) => (names.length === 1 ? `“${names[0]}”` : things(names.length));
+  const say = (paths: string[]) => (paths.length === 1 ? `“${nameIn(paths[0]!)}”` : things(paths.length));
+  /** Offers to keep a folder at hand, unless it is there anyway. */
+  const starring = (path: string) => !places.some((p) => p.path === path) && (favourites.some((f) => f.path === path) ? <button type="button" onClick={() => star(path, null)}><Draw it="star" />Remove from favourites</button> : <button type="button" onClick={() => star(path, favourites.length)}><Draw it="star" />Add to favourites</button>);
+  const start = (p: Place) => <button key={p.path} type="button" data-kind={p.kind} aria-current={(!phone && p === placeNow) || undefined} title={!phone && p.kind === 'favourite' ? p.path : undefined} onClick={() => go(p.path)} onContextMenu={p.kind === 'favourite' ? (e) => { e.preventDefault(); setAsked({ what: 'favourite', place: p, x: e.clientX, y: e.clientY }); } : undefined}>{p.kind === 'favourite' ? <Picture name={p.name} folder /> : <Draw it={p.kind} />}<bdi>{p.name}</bdi>{twice(p)}</button>;
+  /** The whole home folder is searched anyway. */
+  const narrow = folder !== '' && folder !== home;
+  const seeker = (
+    <label key="seek" className="look-for"><Draw it="find" /><input ref={field} type="search" value={at.words ?? ''} placeholder="Search" aria-label="Search files by name" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="search"
+      onFocus={() => { if (phone && !searches) seek('', false); }}
+      onChange={(e) => { foundTop.current = 0; if (scroller.current) scroller.current.scrollTop = 0; seek(e.target.value, at.near); }}
+      onKeyDown={(e) => {
+        const first = scroller.current?.querySelector<HTMLElement>('.item .what');
+        if (e.key === 'Enter' && phone) e.currentTarget.blur();
+        else if (e.key === 'Enter' && finding) { if (found?.words !== wanted) entered.current = wanted; else if (found.items[0]) openIt(found.items[0]); }
+        else if (e.key === 'ArrowDown' && first) { e.preventDefault(); first.focus(); pick(first.dataset.path!); }
+        else if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur(); if (searches) history.back(); }
+      }} /></label>
+  );
+  const quoted = (paths: string[]) => new Intl.ListFormat('en-GB').format(paths.map((p) => `“${places.find((x) => x.path === p)?.name ?? nameIn(p)}”`));
+  const results = finding && (
+    <>
+      <div className="scope">
+        {narrow && <div className="either" role="group" aria-label="Where to search">{([[false, 'Everywhere'], [true, way.at(-1)?.name ?? 'This folder']] as const).map(([near, name]) => <button key={String(near)} type="button" aria-pressed={at.near === near} onClick={() => { foundTop.current = 0; seek(at.words!, near); }}><bdi>{name}</bdi></button>)}</div>}
+        <p role="status">{!found ? (lost ? '' : 'Searching…') : found.items.length ? `${found.more ? 'The best ' : ''}${found.items.length} found${found.over ? '' : ', still searching…'}` : found.over ? '' : 'Searching…'}</p>
+      </div>
+      <ul className="lines-of found">{seen.map((i) => <Entry key={i.path} item={i} on={picked.has(i.path)} picking={picking} phone={phone} when={dayOf(i.changed, hourCycle)} calls={calls} words={found!.words} places={places} />)}</ul>
+      {found?.more && <p className="told">There are more. Write more of the name to find them.</p>}
+      {found?.over && !found.items.length && <div className="empty"><p>{`Nothing ${at.near && narrow ? 'in here ' : ''}is called “${found.words}”.`}</p>{at.near && narrow && <button type="button" className="quiet" onClick={() => seek(at.words!, false)}>Search everywhere</button>}</div>}
+      {found && found.waiting.length > 0 && <p className="told">Still waiting for {quoted(found.waiting)}. The Mac may be asking on its own screen whether Homeport may look in there.</p>}
+      {found && found.shut.length > 0 && <p className="told">macOS does not let Homeport look into {quoted(found.shut)}. To allow it, add node on the Mac to System Settings → Privacy & Security → Full Disk Access.</p>}
+      {found?.full && <p className="told">There are too many files to go through all of them. Open a folder first, and search in there.</p>}
+      {lost && <div className="empty" role="alert"><p>{lost}</p><button type="button" className="quiet" onClick={() => { setLost(null); setTurn((n) => n + 1); }}>Try again</button></div>}
+    </>
+  );
 
   const list = (
-    <div ref={scroller} className="files-list" onScroll={(e) => { const known = lately.current.get(folder); if (known && has) known.top = e.currentTarget.scrollTop; }} onPointerDown={(e) => { press.current = e.pointerType; if (e.pointerType === 'mouse' && !e.button && !picking && !(e.target as Element).closest('button')) setPicked(new Set()); }}>
+    <div ref={scroller} className="files-list" onScroll={(e) => { if (finding) { foundTop.current = e.currentTarget.scrollTop; return; } const known = lately.current.get(folder); if (known && has) known.top = e.currentTarget.scrollTop; }} onPointerDown={(e) => { press.current = e.pointerType; if (e.pointerType === 'mouse' && !e.button && !picking && !(e.target as Element).closest('button')) setPicked(new Set()); }}>
+      {results || <>
       {has && !how.tiles && !phone && seen.length > 0 && (
         <div className="sorts">{([['name', 'Name'], ['changed', 'Changed'], ['size', 'Size']] as const).map(([by, name]) => <button key={by} type="button" aria-pressed={how.by === by} onClick={() => change({ by, down: how.by === by ? !how.down : by !== 'name' })}>{name}{how.by === by && <svg viewBox="0 0 20 20" aria-label={how.down ? 'descending' : 'ascending'}><path d={how.down ? 'M6 8l4 4 4-4' : 'M6 12l4-4 4 4'} /></svg>}</button>)}</div>
       )}
-      <ul className={how.tiles && !phone ? 'tiles' : 'lines-of'}>{shown.map((i) => <Entry key={i.name} item={i} path={join(folder, i.name)} on={picked.has(i.name)} picking={picking} phone={phone} when={dayOf(i.changed, hourCycle)} calls={calls} />)}</ul>
+      <ul className={how.tiles && !phone ? 'tiles' : 'lines-of'}>{shown.map((i) => <Entry key={i.path} item={i} on={picked.has(i.path)} picking={picking} phone={phone} when={dayOf(i.changed, hourCycle)} calls={calls} />)}</ul>
       {seen.length > shown.length && <button type="button" className="quiet more" onClick={() => setAll(true)}>Show all {seen.length} items</button>}
       {!has && !wrong && slow && <p className="empty">Still waiting. The Mac may be asking on its own screen whether this folder may be opened.</p>}
       {!has && wrong && <div className="empty" role="alert"><p>{wrong}</p><button type="button" className="quiet" onClick={() => { setWrong(null); void load(folder); }}>Try again</button></div>}
       {has && !seen.length && <p className="empty">{here.length ? 'Only hidden files are in here.' : `This folder is empty. ${phone ? 'Upload something to it.' : 'Drop files here to upload them.'}`}</p>}
+      </>}
     </div>
   );
   const said = note && <div role={note.bad ? 'alert' : 'status'} className="said"><span>{note.text}</span><button type="button" onClick={() => setNote(null)}>OK</button></div>;
   const frameTools = <>{tool(full ? 'unfull' : 'full', full ? 'Make the window smaller' : 'Fill the screen', () => setFull(!full))}{tool('hide', 'Hide the files', onClose)}</>;
-  const acts: PreviewActs = { get: (name) => fetchThem([name]), rename: (item) => setAsked({ what: 'name', item }), move: (name) => setAsked({ what: 'move', names: [name] }), trash: (name) => setAsked({ what: 'trash', names: [name] }), menu: (item, e) => setAsked({ what: 'menu', item, ...spot(e) }) };
+  const thing = (item: Item): Hit => ({ ...item, path: join(folder, item.name) });
+  const acts: PreviewActs = { get: (name) => fetchThem([join(folder, name)]), rename: (item) => setAsked({ what: 'name', item: thing(item) }), move: (name) => setAsked({ what: 'move', paths: [join(folder, name)] }), trash: (name) => setAsked({ what: 'trash', paths: [join(folder, name)] }), menu: (item, e) => setAsked({ what: 'menu', item: thing(item), ...spot(e) }) };
   return (
     <section ref={frame} data-part="files" data-panel role="dialog" aria-label="Files" className="window files" inert={!open} onKeyDown={keys} data-over={over || undefined} {...drop}>
       <svg className="defs" aria-hidden="true"><linearGradient id="folder-front" x2="0" y2="1"><stop stopColor="#ffb98f" /><stop offset="1" stopColor="#ff8d50" /></linearGradient></svg>
@@ -288,26 +421,27 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
       <div className="behind" inert={!!large}>
       {phone ? (
         <>
-          <header>{at.folder ? <button type="button" className="upward" onClick={goUp}><Draw it="back" /><bdi>{above.name}</bdi></button> : <span className="upward" />}{at.folder && tool('dots', 'Order and hidden files', (e) => setAsked({ what: 'look', ...spot(e) }))}{tool('hide', 'Hide the files', onClose)}</header>
-          <h2 tabIndex={-1} dir="auto">{picking ? `${chosen.length} selected` : at.folder ? way.at(-1)?.name : 'Files'}</h2>
+          <header>{at.folder || searches ? <button type="button" className="upward" onClick={goUp}><Draw it="back" /><bdi>{above.name}</bdi></button> : <span className="upward" />}{at.folder && !searches && tool('find', 'Search', () => { flushSync(() => seek('', false)); focusField(); })}{at.folder && !searches && tool('dots', 'Order and hidden files', (e) => setAsked({ what: 'look', ...spot(e) }))}{tool('hide', 'Hide the files', onClose)}</header>
+          {(picking || !searches) && <h2 key="title" tabIndex={-1} dir="auto">{picking ? `${chosen.length} selected` : at.folder ? way.at(-1)?.name : 'Files'}</h2>}
+          {(searches || !at.folder) && seeker}
         </>
       ) : (
         <header {...bar}>
           {tool('back', 'Back', () => history.back(), at.deep < 2)}{tool('forward', 'Forward', () => history.forward(), at.deep >= furthest)}
-          <nav className="way" aria-label="Where this folder is">{way.map((w, i) => (i < way.length - 1 ? <span key={w.path}><button type="button" onClick={() => go(w.path)}><bdi>{w.name}</bdi></button><Draw it="forward" /></span> : <h2 key={w.path} tabIndex={-1} dir="auto">{w.name}</h2>))}</nav>
-          {tool(how.tiles ? 'rows' : 'tiles', how.tiles ? 'Show as rows' : 'Show as icons', () => change({ tiles: !how.tiles }))}
+          {searches ? <nav className="way"><h2 tabIndex={-1}>Search</h2></nav> : <nav className="way" aria-label="Where this folder is">{way.map((w, i) => (i < way.length - 1 ? <span key={w.path}><button type="button" onClick={() => go(w.path)}><bdi>{w.name}</bdi></button><Draw it="forward" /></span> : <h2 key={w.path} tabIndex={-1} dir="auto">{w.name}</h2>))}</nav>}
+          {!searches && <>{tool(how.tiles ? 'rows' : 'tiles', how.tiles ? 'Show as rows' : 'Show as icons', () => change({ tiles: !how.tiles }))}
           {tool('fold', 'New folder', () => setAsked({ what: 'name', item: null }), !has)}
-          {terminal && tool('terminal', 'Open this folder in the terminal', () => onTerminal(folder), !has)}
+          {terminal && tool('terminal', 'Open this folder in the terminal', () => onTerminal(folder), !has)}</>}
           {tool('dots', 'Order and hidden files', (e) => setAsked({ what: 'look', ...spot(e) }))}
-          <button type="button" className="send strong" disabled={!has} onClick={upload}><Draw it="up" />Upload</button>
+          {!searches && <button type="button" className="send strong" disabled={!has} onClick={upload}><Draw it="up" />Upload</button>}
           {frameTools}
         </header>
       )}
-      {phone && !at.folder ? (
-        <div className="files-list"><div className="starts">{places.map((p) => <button key={p.path} type="button" onClick={() => go(p.path)}><Draw it={p.kind} /><bdi>{p.name}</bdi></button>)}</div></div>
+      {phone && !at.folder && !finding ? (
+        <div className="files-list">{favourites.length > 0 && <><h3>Favourites</h3><div className="starts">{favourites.map(start)}</div><h3>Places</h3></>}<div className="starts">{places.map(start)}</div></div>
       ) : (
         <div className="halves">
-          {!phone && <nav className="places" aria-label="Places">{places.map((p) => <button key={p.path} type="button" data-kind={p.kind} aria-current={p === placeNow || undefined} onClick={() => go(p.path)}><Draw it={p.kind} /><bdi>{p.name}</bdi></button>)}</nav>}
+          {!phone && <div className="aside">{seeker}<nav className="places" aria-label="Places">{favourites.length > 0 && <><h3>Favourites</h3>{favourites.map(start)}<h3>Places</h3></>}{places.map(start)}</nav></div>}
           {list}
         </div>
       )}
@@ -317,11 +451,11 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
         <footer className={phone ? 'four' : 'chosen'} role="toolbar" aria-label="What to do with the selected ones">
           {!phone && <b>{chosen.length} selected</b>}
           <button type="button" disabled={!chosen.length} onClick={() => fetchThem(chosen)}><Draw it="down" />Download</button>
-          <button type="button" disabled={!chosen.length} onClick={() => setAsked({ what: 'move', names: chosen })}><Draw it="move" />Move to…</button>
-          <button type="button" disabled={!chosen.length} onClick={() => setAsked({ what: 'trash', names: chosen })}><Draw it="bin" />{phone ? 'Trash' : 'Move to Trash'}</button>
+          <button type="button" disabled={!chosen.length} onClick={() => setAsked({ what: 'move', paths: chosen })}><Draw it="move" />Move to…</button>
+          <button type="button" disabled={!chosen.length} onClick={() => setAsked({ what: 'trash', paths: chosen })}><Draw it="bin" />{phone ? 'Trash' : 'Move to Trash'}</button>
           <button type="button" onClick={() => { setPicking(false); setPicked(new Set()); }}><Draw it="close" />Cancel</button>
         </footer>
-      ) : phone && at.folder && (
+      ) : phone && at.folder && !searches && (
         <footer className="four">
           <button type="button" className="strong" disabled={!has} onClick={upload}><Draw it="up" />Upload</button>
           <button type="button" disabled={!has} onClick={() => setAsked({ what: 'name', item: null })}><Draw it="fold" />New folder</button>
@@ -334,46 +468,63 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
       {!phone && !full && <i className="corner" onPointerDown={(e) => drag(e, 'size')} />}
 
       {asked?.what === 'menu' && (() => {
-        const { item } = asked; const names = chosen.length > 1 && picked.has(item.name) ? chosen : [item.name]; const one = names.length === 1;
+        const { item } = asked; const paths = chosen.length > 1 && picked.has(item.path) ? chosen : [item.path]; const one = paths.length === 1;
         return (
-          <Sheet label={say(names)} at={phone ? null : asked} onClose={() => setAsked(null)}>
-            {phone && <div className="about"><Thumb item={item} path={join(folder, item.name)} /><span className="name"><b dir="auto">{item.name}</b><small>{[amount(item), small(dayOf(item.changed, hourCycle))].filter(Boolean).join(', ')}</small></span></div>}
-            {one && !phone && !large && <button type="button" onClick={() => (item.folder ? go(join(folder, item.name)) : openFile(item))}><Draw it={item.folder ? 'open' : onNote && isNote(item.name) ? 'sheet' : 'open'} />{!item.folder && onNote && isNote(item.name) ? 'Open in Notes' : 'Open'}</button>}
-            {one && onCode && (item.folder || isNote(item.name)) && <button type="button" onClick={() => { setAsked(null); onCode(join(folder, item.name), item.folder); }}><Draw it="code" />Open in Code</button>}
-            <button type="button" onClick={() => fetchThem(names)}><Draw it="down" />{one && !item.folder ? 'Download' : 'Download as zip'}</button>
-            {one && item.folder && terminal && <button type="button" onClick={() => { setAsked(null); onTerminal(join(folder, item.name)); }}><Draw it="terminal" />Open in Terminal</button>}
+          <Sheet label={say(paths)} at={phone ? null : asked} onClose={() => setAsked(null)}>
+            {phone && <div className="about"><Thumb item={item} path={item.path} /><span className="name"><b dir="auto">{item.name}</b><small>{[amount(item), small(dayOf(item.changed, hourCycle))].filter(Boolean).join(', ')}</small></span></div>}
+            {one && !phone && !large && <button type="button" onClick={() => openIt(item)}><Draw it={item.folder ? 'open' : onNote && isNote(item.name) ? 'sheet' : 'open'} />{!item.folder && onNote && isNote(item.name) ? 'Open in Notes' : 'Open'}</button>}
+            {one && finding && <button type="button" onClick={() => reveal(item.path)}><Draw it="find" />Show in its folder</button>}
+            {one && item.folder && starring(item.path)}
+            {one && onCode && (item.folder || isNote(item.name)) && <button type="button" onClick={() => { setAsked(null); keepWords(); onCode(item.path, item.folder); }}><Draw it="code" />Open in Code</button>}
+            <button type="button" onClick={() => fetchThem(paths)}><Draw it="down" />{one && !item.folder ? 'Download' : 'Download as zip'}</button>
+            {one && item.folder && terminal && <button type="button" onClick={() => { setAsked(null); keepWords(); onTerminal(item.path); }}><Draw it="terminal" />Open in Terminal</button>}
             {one && <button type="button" onClick={() => setAsked({ what: 'name', item })}><Draw it="pen" />Rename</button>}
-            <button type="button" onClick={() => setAsked({ what: 'move', names })}><Draw it="move" />Move to…</button>
-            <button type="button" className="bad" onClick={() => setAsked({ what: 'trash', names })}><Draw it="bin" />Move to Trash</button>
+            <button type="button" onClick={() => setAsked({ what: 'move', paths })}><Draw it="move" />Move to…</button>
+            <button type="button" className="bad" onClick={() => setAsked({ what: 'trash', paths })}><Draw it="bin" />Move to Trash</button>
           </Sheet>
         );
       })()}
       {asked?.what === 'look' && (
         <Sheet label="Order and hidden files" at={phone ? null : asked} onClose={() => setAsked(null)}>
-          {([['name', 'By name', false], ['changed', 'Newest first', true], ['size', 'Largest first', true]] as const).map(([by, name, down]) => <button key={by} type="button" aria-pressed={how.by === by && how.down === down} onClick={() => { change({ by, down }); setAsked(null); }}>{how.by === by && how.down === down ? <Draw it="tick" /> : <svg viewBox="0 0 20 20" aria-hidden="true" />}{name}</button>)}
+          {!searches && starring(folder)}
+          {!searches && ([['name', 'By name', false], ['changed', 'Newest first', true], ['size', 'Largest first', true]] as const).map(([by, name, down]) => <button key={by} type="button" aria-pressed={how.by === by && how.down === down} onClick={() => { change({ by, down }); setAsked(null); }}>{how.by === by && how.down === down ? <Draw it="tick" /> : <svg viewBox="0 0 20 20" aria-hidden="true" />}{name}</button>)}
           <div className="setting"><span>Show hidden files</span><Switch on={how.hidden} label="Show hidden files" onChange={() => change({ hidden: !how.hidden })} /></div>
         </Sheet>
       )}
-      {asked?.what === 'name' && <Naming item={asked.item} onClose={() => setAsked(null)} onDone={async (name) => { if (asked.item) await ask('rename', { path: join(folder, asked.item.name), name }); else await ask('folder', { into: folder, name }); done(asked.item ? `Renamed to “${name}”.` : `Created “${name}”.`, [], asked.item ? { from: asked.item.name, to: name } : undefined); }} />}
+      {asked?.what === 'favourite' && (() => {
+        const { place } = asked; const index = favourites.findIndex((f) => f.path === place.path);
+        return (
+          <Sheet label={place.name} at={phone ? null : asked} onClose={() => setAsked(null)}>
+            {index > 0 && <button type="button" onClick={() => star(place.path, index - 1)}><Draw it="higher" />Move up</button>}
+            {index < favourites.length - 1 && <button type="button" onClick={() => star(place.path, index + 1)}><Draw it="lower" />Move down</button>}
+            {starring(place.path)}
+          </Sheet>
+        );
+      })()}
+      {asked?.what === 'name' && <Naming item={asked.item} onClose={() => setAsked(null)} onDone={async (name) => { if (asked.item) await ask('rename', { path: asked.item.path, name }); else await ask('folder', { into: folder, name }); done(asked.item ? `Renamed to “${name}”.` : `Created “${name}”.`, [], asked.item ? { from: asked.item.path, to: join(parentOf(asked.item.path), name) } : undefined); }} />}
       {asked?.what === 'trash' && (
-        <Doing title={`Move ${say(asked.names)} to the Trash?`} does="Move to Trash" onClose={() => setAsked(null)} onDo={async () => { await ask('trash', { paths: pathsOf(asked.names) }); done(`${asked.names.length === 1 ? `“${asked.names[0]}” is` : `${things(asked.names.length)} are`} in the Trash.`, asked.names); }}>
-          <p>{asked.names.length === 1 ? 'It stays' : 'They stay'} in the Trash of the Mac until somebody empties it.</p>
+        <Doing title={`Move ${say(asked.paths)} to the Trash?`} does="Move to Trash" onClose={() => setAsked(null)} onDo={async () => { await ask('trash', { paths: asked.paths }); done(`${say(asked.paths)} ${asked.paths.length === 1 ? 'is' : 'are'} in the Trash.`, asked.paths); }}>
+          <p>{asked.paths.length === 1 ? 'It stays' : 'They stay'} in the Trash of the Mac until somebody empties it.</p>
         </Doing>
       )}
-      {asked?.what === 'move' && <Moving what={say(asked.names)} names={asked.names} from={folder} places={places} onClose={() => setAsked(null)} onDo={async (into, name) => { await ask('move', { paths: pathsOf(asked.names), into }); done(`Moved ${say(asked.names)} to “${name}”.`, asked.names); }} />}
+      {asked?.what === 'move' && <Moving what={say(asked.paths)} paths={asked.paths} places={places} favourites={favourites} onClose={() => setAsked(null)} onDo={async (into, name) => { await ask('move', { paths: asked.paths, into }); done(`Moved ${say(asked.paths)} to “${name}”.`, asked.paths); }} />}
     </section>
   );
 }
 
-interface Calls { click(item: Item, e: MouseEvent): void; menu(item: Item, e: MouseEvent): void; get(item: Item): void }
-const Entry = memo(function Entry({ item, path, on, picking, phone, when, calls }: { item: Item; path: string; on: boolean; picking: boolean; phone: boolean; when: string; calls: Calls }) {
+const NONE: Hit[] = [];
+interface Calls { click(item: Hit, e: MouseEvent): void; menu(item: Hit, e: MouseEvent): void; get(item: Hit): void }
+/** `words` and `places` are there when it was found by a search: then it also says where it is. */
+const Entry = memo(function Entry({ item, on, picking, phone, when, calls, words, places }: { item: Hit; on: boolean; picking: boolean; phone: boolean; when: string; calls: Calls; words?: string; places?: Place[] }) {
   const much = amount(item);
+  const name = words === undefined ? item.name : item.name.normalize('NFC');
+  const way = places && wayTo(parentOf(item.path), places).map((w) => w.name);
   return (
     <li className="item" data-on={on || undefined} onContextMenu={(e) => calls.menu(item, e)}>
-      <button type="button" className="what" data-name={item.name} aria-pressed={picking || on ? on : undefined} onClick={(e) => calls.click(item, e)}>
+      <button type="button" className="what" data-path={item.path} aria-pressed={picking || on ? on : undefined} onClick={(e) => calls.click(item, e)}>
         {picking && <i className="mark">{on && <Draw it="tick" />}</i>}
-        <Thumb item={item} path={path} />
-        <span className="name"><b dir="auto">{item.name}</b><small>{phone ? [much, small(when)].filter(Boolean).join(', ') : much}</small></span>
+        <Thumb item={item} path={item.path} />
+        <span className="name"><b dir="auto">{words === undefined ? name : <Marked line={name} marks={marksIn(name, fold(words).split(/\s+/))} />}</b><small>{way ? (way.length > 1 && places![0]?.name === way[0] ? way.slice(1) : way).map((w, i) => <span key={i}>{i > 0 && ' › '}<bdi>{w}</bdi></span>) : phone ? [much, small(when)].filter(Boolean).join(', ') : much}</small></span>
         <span className="when">{when}</span><span className="much">{much}</span>
       </button>
       {!picking && !phone && <button type="button" className="tool" aria-label={`Download ${item.name}`} title={item.folder ? 'Download as zip' : 'Download'} onClick={() => calls.get(item)}><Draw it="down" /></button>}
@@ -409,25 +560,25 @@ function Naming({ item, onClose, onDone }: { item: Item | null; onClose: () => v
 }
 
 /** Looks for the folder to move something to. */
-function Moving({ what, names, from, places, onClose, onDo }: { what: string; names: string[]; from: string; places: Place[]; onClose: () => void; onDo: (into: string, name: string) => Promise<void> }) {
-  const [folder, setFolder] = useState(from);
+function Moving({ what, paths, places, favourites, onClose, onDo }: { what: string; paths: string[]; places: Place[]; favourites: Place[]; onClose: () => void; onDo: (into: string, name: string) => Promise<void> }) {
+  const [folder, setFolder] = useState(() => parentOf(paths[0]!));
   const [found, setFound] = useState<string[] | null>(null);
   const [wrong, setWrong] = useState<string | null>(null);
   useEffect(() => {
     if (!folder) return;
     let gone = false;
     setFound(null); setWrong(null);
-    look(folder).then(({ items }) => { if (!gone) setFound(items.filter((i) => i.folder && !i.hidden && !(folder === from && names.includes(i.name))).map((i) => i.name).sort(abc.compare)); }, (error: Error) => { if (!gone) setWrong(error.message); });
+    look(folder).then(({ items }) => { if (!gone) setFound(items.filter((i) => i.folder && !i.hidden && !paths.includes(join(folder, i.name))).map((i) => i.name).sort(abc.compare)); }, (error: Error) => { if (!gone) setWrong(error.message); });
     return () => { gone = true; };
-  }, [folder, from, names]);
+  }, [folder, paths]);
   const way = wayTo(folder, places);
   const name = folder ? (way.at(-1)?.name ?? '') : 'Places';
   return (
-    <Doing title={`Move ${what}`} does="Move here" off={!folder || folder === from || found === null} onClose={onClose} onDo={() => onDo(folder, name)}>
+    <Doing title={`Move ${what}`} does="Move here" off={!folder || paths.every((p) => parentOf(p) === folder) || found === null} onClose={onClose} onDo={() => onDo(folder, name)}>
       <div className="target">
         <p className="to">{folder ? <button type="button" className="upward" onClick={() => setFolder(way.length > 1 ? parentOf(folder) : '')}><Draw it="back" /><b dir="auto">{name}</b></button> : <b>{name}</b>}</p>
         <div className="folders">
-          {!folder ? places.map((p) => <button key={p.path} type="button" onClick={() => setFolder(p.path)}><Draw it={p.kind} /><bdi>{p.name}</bdi></button>) : found?.map((n) => <button key={n} type="button" onClick={() => setFolder(join(folder, n))}><Picture name={n} folder /><bdi>{n}</bdi></button>)}
+          {!folder ? [...favourites, ...places].map((p) => <button key={p.path} type="button" onClick={() => setFolder(p.path)}>{p.kind === 'favourite' ? <Picture name={p.name} folder /> : <Draw it={p.kind} />}<bdi>{p.name}</bdi></button>) : found?.map((n) => <button key={n} type="button" onClick={() => setFolder(join(folder, n))}><Picture name={n} folder /><bdi>{n}</bdi></button>)}
           {folder && found?.length === 0 && <p>No folders in here.</p>}
           {wrong && <p role="alert">{wrong}</p>}
         </div>

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { type Context, Hono } from 'hono';
 import { type Find, type Hit, type Note, type Opened, type Shelf, beginsWith, finder, fold, follow, isNote, linksIn, marksIn, titleOf, wayFrom } from '../shared/notes.ts';
 import { Refused, claim, give, guard, home, inTurn, isIn, isThere, nameOf, said, trash, upload, whole } from './disk.ts';
+import { favourites } from './favourites.ts';
 import { showPicture } from './previews.ts';
 import { LARGEST, readText, saveAsked, saveText, Overtaken, versionOf } from './text.ts';
 
@@ -161,7 +162,7 @@ export function notesApi(may: (c: Context) => 'open' | 'locked' | null, files: (
     if (to !== file) {
       if (await isThere(to)) throw new Refused(409, `“${isNote(to) ? titleOf(to) : path.basename(to)}” is already there.`);
       const before = await all();
-      await rename(file, to); await relink(before, file, to);
+      await rename(file, to); favourites.follow(file, to); await relink(before, file, to);
     }
     return c.json({ path: to });
   });

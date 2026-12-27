@@ -8,9 +8,24 @@ export interface Item {
   hidden: boolean;
 }
 export interface Listing { path: string; items: Item[] }
-export interface Place { kind: 'home' | 'desktop' | 'documents' | 'downloads' | 'pictures' | 'movies' | 'music' | 'cloud' | 'drive' | 'computer'; name: string; path: string }
-/** Where to start from. The first one is the home folder. */
-export interface Places { places: Place[] }
+export interface Place { kind: 'favourite' | 'home' | 'desktop' | 'documents' | 'downloads' | 'pictures' | 'movies' | 'music' | 'cloud' | 'drive' | 'computer'; name: string; path: string }
+/** Where to start from. The first place is the home folder. The favourites are in the order the person gave them. */
+export interface Places { places: Place[]; favourites: Place[] }
+
+export interface Hit extends Item { path: string }
+/** What a search has found so far. The page asks again until it is over. */
+export interface Found {
+  items: Hit[];
+  /** There is more than is shown here. */
+  more: boolean;
+  over: boolean;
+  /** There were too many names to go through all of them. */
+  full: boolean;
+  /** Folders that take long to answer: macOS may be asking the person at the Mac. */
+  waiting: string[];
+  /** Folders that macOS does not let Homeport look into. */
+  shut: string[];
+}
 
 /** How a file can be shown without downloading it, by the end of its name. Null means that it cannot. */
 export type Shows = 'picture' | 'movie' | 'sound' | 'pdf';

@@ -10,6 +10,8 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | Who may do what: names, sign-in | `src/server/access.ts` |
 | Files and notes: what both do on the disk | `src/server/disk.ts` |
 | Files: looking around, changing, downloading, uploading | `src/server/files.ts` |
+| Files: searching by name, in a process of its own | `src/server/search.ts`, `src/server/search-host.ts` |
+| Files: the favourites, kept in `favourites.json` | `src/server/favourites.ts` |
 | Files: their window, and what is being uploaded | `src/web/Files.tsx`, `src/web/uploads.ts` |
 | Files: making small and viewable copies of pictures | `src/server/previews.ts` |
 | Files: showing one large, and the fingers on it | `src/web/Preview.tsx`, `src/web/Pdf.tsx`, `src/web/zoom.ts` |
@@ -75,6 +77,8 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 * Folders are packed while they are sent. What could not be read is listed in `Not included.txt`.
 * The Trash is that of macOS, asked through `osascript`. Nothing is deleted for good.
 * Reading a protected folder waits until the person at the Mac has answered macOS. So items in the home folder are not counted, and the same folder is only read once at a time.
+* A search walks through the folders and keeps all names in memory, so the next letter is answered at once. Names older than 20 seconds are read again behind the answer, and after a minute without a search the process ends. The page asks again until everything was looked through.
+* That is a process of its own because each folder macOS asks about holds a thread. A few of them would stop all reading in Homeport.
 * Every folder is a step in the history of the browser, with its path in the state and not in the address.
 
 ## Notes
