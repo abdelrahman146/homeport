@@ -3,9 +3,10 @@ import path from 'node:path';
 import { type Context, Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import type { View } from '../shared/types.ts';
-import { SESSION, isAdmin, isKnownHost, isSameOrigin, login } from './access.ts';
+import { SESSION, doorFor, isAdmin, isKnownHost, isSameOrigin, login } from './access.ts';
 import { canStop, errorOf, startApp, stateOf, stopApp } from './apps.ts';
 import type { Config } from './config.ts';
+import { filesApi } from './files.ts';
 import { log } from './log.ts';
 import { PICTURES as LOGO, drawnFor, logoVersion, pictureIn } from './logo.ts';
 import { PACKAGE_ROOT } from './paths.ts';
@@ -33,6 +34,7 @@ const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCode
 export function createApp(controls: Controls) {
   const app = new Hono();
   const WEB = path.join(PACKAGE_ROOT, 'dist', 'web');
+  const files = (c: Context) => { const config = controls.config(); return doorFor(config.files, config.admin, getCookie(c, COOKIE)); };
   const admin = (c: Context) => isAdmin(controls.config().admin, getCookie(c, COOKIE));
   /** The cookie goes to Homeport's own API and never to the apps, which share the address. */
   const remember = (c: Context, token: string, maxAge: number) => setCookie(c, COOKIE, token, { httpOnly: true, sameSite: 'Strict', path: '/api', maxAge, secure: c.req.header('x-forwarded-proto') === 'https' });
@@ -68,7 +70,7 @@ export function createApp(controls: Controls) {
     const config = controls.config();
     const isBoss = admin(c);
     return c.json({
-      name: config.name, version: controls.version, admin: isBoss, canLogin: !!config.admin?.password, problem: isBoss ? controls.problem() : null, terminal: terminalFor(config, getCookie(c, COOKIE)),
+      name: config.name, version: controls.version, admin: isBoss, canLogin: !!config.admin?.password, problem: isBoss ? controls.problem() : null, terminal: terminalFor(config, getCookie(c, COOKIE)), files: files(c),
       apps: await Promise.all(Object.entries(config.apps).map(async ([id, a]) => {
         const icon = pictureIn(a.icon, PICTURES);
         return {
@@ -107,6 +109,7 @@ export function createApp(controls: Controls) {
     if (!Object.hasOwn(apps, id)) return c.json({ error: 'There is no such app.' }, 404);
     try { await (c.req.param('what') === 'start' ? startApp : stopApp)(id, apps[id]!); return c.json({ ok: true }); } catch (error) { return c.json({ error: (error as Error).message }, 409); }
   });
+  app.route('/api/files', filesApi(files));
   app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 
   for (const file of [...LOGO, 'favicon.ico']) app.get(`/${file}`, async (c) => {

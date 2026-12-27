@@ -1,7 +1,8 @@
 /** What the page and the terminals say to each other, as JSON over one WebSocket. A page looks at one terminal at a time. */
 export interface Tab { id: string; title: string }
 export type ToTerminal =
-  | { do: 'new'; cols: number; rows: number }
+  /** Begins in the home folder, or in another one. */
+  | { do: 'new'; cols: number; rows: number; folder?: string }
   /** Shows a terminal, and gives it the size of this screen. */
   | { do: 'show'; id: string; cols: number; rows: number }
   | { do: 'size'; cols: number; rows: number }

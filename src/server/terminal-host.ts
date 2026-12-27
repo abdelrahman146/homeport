@@ -89,10 +89,11 @@ function resize(shell: Shell, cols: number, rows: number, by: Page) {
   for (const page of pages) if (page !== by && page.shows === shell) send(page, { is: 'size', cols, rows });
 }
 
-function open(cols: number, rows: number) {
+function open(cols: number, rows: number, folder = homedir) {
   if (shells.size >= MOST) throw new Error(`There are already ${MOST} terminals. Close one first.`);
+  if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error('This folder is not there any more.');
   allowHelper();
-  const child = pty.spawn(program, ['-l'], { name: 'xterm-256color', cols, rows, cwd: homedir, env: surroundings() });
+  const child = pty.spawn(program, ['-l'], { name: 'xterm-256color', cols, rows, cwd: folder, env: surroundings() });
   const screen = new Terminal({ cols, rows, scrollback: HISTORY, allowProposedApi: true });
   const picture = new Serialize();
   screen.loadAddon(picture as never);
@@ -127,7 +128,7 @@ function end(shell: Shell) {
 function hear(page: Page, message: ToTerminal) {
   const shell = page.shows;
   switch (message.do) {
-    case 'new': { const made = open(size(message.cols, 500), size(message.rows, 300)); tellTabs(); sendScreen(page, made); return; }
+    case 'new': { const made = open(size(message.cols, 500), size(message.rows, 300), typeof message.folder === 'string' ? message.folder : undefined); tellTabs(); sendScreen(page, made); return; }
     case 'show': {
       const wanted = shells.get(message.id);
       if (!wanted) return;

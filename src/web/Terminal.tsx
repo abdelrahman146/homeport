@@ -4,10 +4,10 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal as Screen } from '@xterm/xterm';
-import { type PointerEvent as Press, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { FOREGROUND, type FromTerminal, HISTORY, type Tab, type ToTerminal } from '../shared/terminal.ts';
-import { clamp } from './motion.ts';
 import { useSettings } from './settings.ts';
+import { useWindow } from './window.ts';
 
 const FONT = "'JetBrains Mono Variable', ui-monospace, Menlo, monospace";
 const SIZES: Record<string, [wide: number, phone: number]> = { small: [12, 11], medium: [13.5, 12.5], large: [16, 15] };
@@ -25,6 +25,7 @@ class Line {
   state: State = { tabs: [], on: null, lost: false, busy: null, note: null };
   /** The next letter counts as pressed together with Control, for keyboards without that key. */
   ctrl = false;
+  private folder: string | null = null;
   private readonly fit = new FitAddon(); private readonly tell: (s: State) => void; private readonly onCtrl: (on: boolean) => void; private readonly close: () => void;
   private socket: WebSocket | null = null; private wanted = false; private tries = 0; private timer: ReturnType<typeof setTimeout> | undefined; private drawn = 0; private sized = ''; private asked = false; private hiddenAt = 0;
   constructor(place: HTMLElement, calls: { state: (s: State) => void; ctrl: (on: boolean) => void; close: () => void }) {
@@ -61,7 +62,7 @@ class Line {
     this.send({ do: 'size', cols: room.cols, rows: room.rows });
     return this.screen;
   }
-  begin() { this.wanted = true; this.asked = false; this.connect(); }
+  begin(folder: string | null) { this.folder = folder ?? this.folder; this.wanted = true; this.asked = false; this.connect(); }
   pause() { this.wanted = false; clearTimeout(this.timer); this.socket?.close(); this.socket = null; this.set({ lost: false, busy: null, note: null }); }
   /** A phone that slept can hold a connection that is long gone without knowing. */
   wake() { if (document.hidden) { this.hiddenAt = Date.now(); return; } if (this.wanted && Date.now() - this.hiddenAt > 4000) this.connect(); }
@@ -84,11 +85,12 @@ class Line {
     };
   }
   private first(tabs: Tab[]) {
+    if (this.folder) { this.add(); return; }
     const tab = tabs.find((t) => t.id === this.state.on) ?? tabs.at(-1);
     if (tab) this.show(tab.id); else if (!this.asked) this.add(); else this.close();
   }
   show(id: string) { const { cols, rows } = this.claim(); this.set({ on: id, busy: null, note: null }); this.send({ do: 'show', id, cols, rows }); }
-  add() { this.asked = true; const { cols, rows } = this.claim(); this.set({ busy: null, note: null }); this.send({ do: 'new', cols, rows }); }
+  add() { this.asked = true; const { cols, rows } = this.claim(); this.set({ busy: null, note: null }); this.send({ do: 'new', cols, rows, ...(this.folder && { folder: this.folder }) }); this.folder = null; }
   end(id: string, sure = false) { this.send({ do: 'end', id, sure }); if (sure) this.set({ busy: null }); }
   keep() { this.set({ busy: null }); }
   private hear(m: FromTerminal) {
@@ -147,51 +149,20 @@ function scrollWithFingers(place: HTMLElement, screen: Screen, signal: AbortSign
   }, { signal, passive: true });
 }
 
-const PHONE = 620;
-interface Box { x: number; y: number; w: number; h: number }
-/** Below the name, above the dock. */
-const area = () => ({ x: 10, y: 48, w: innerWidth - 20, h: innerHeight - 48 - 112 });
-function placed(box: Box | null, full: boolean): Box {
-  const a = area();
-  if (full) return a;
-  const w = clamp(box?.w ?? Math.min(1040, a.w - 40), 360, a.w); const h = clamp(box?.h ?? Math.min(680, a.h), 200, a.h);
-  return { w, h, x: clamp(box?.x ?? a.x + (a.w - w) / 2, a.x, a.x + a.w - w), y: clamp(box?.y ?? a.y + (a.h - h) / 2, a.y, a.y + a.h - h) };
-}
-
-export function Terminal({ open, accent, onClose }: { open: boolean; accent: string; onClose: () => void }) {
+/** `folder` is where the next one begins, when somebody asked for one there. */
+export function Terminal({ open, accent, folder, onClose }: { open: boolean; accent: string; folder: RefObject<string | null>; onClose: () => void }) {
   const { mono, motion } = useSettings();
   const [state, setState] = useState<State>({ tabs: [], on: null, lost: false, busy: null, note: null });
   const [ctrl, setCtrl] = useState(false);
   const [text, setText] = useState<string | null>(null);
-  const [phone, setPhone] = useState(innerWidth < PHONE);
-  const [full, setFull] = useState(false);
   const frame = useRef<HTMLElement>(null);
+  const { phone, full, setFull, drag, bar } = useWindow(frame, open);
   const place = useRef<HTMLDivElement>(null);
   const line = useRef<Line | null>(null);
-  const box = useRef<Box | null>(null);
   const [ready, setReady] = useState(false);
   const close = useRef(onClose);
   close.current = onClose;
   const touch = matchMedia('(pointer: coarse)').matches;
-
-  // Where the window is. On a phone it fills what the keyboard leaves.
-  const lay = useRef(() => {});
-  lay.current = () => {
-    const el = frame.current!; const view = window.visualViewport;
-    const small = innerWidth < PHONE;
-    setPhone(small);
-    const b = small ? { x: 0, y: view?.offsetTop ?? 0, w: innerWidth, h: view?.height ?? innerHeight } : placed(box.current, full);
-    el.toggleAttribute('data-keyboard', small && b.h < innerHeight - 120);
-    Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
-  };
-  useLayoutEffect(() => lay.current(), [full, open]);
-  useEffect(() => {
-    const stop = new AbortController();
-    const on = () => lay.current();
-    addEventListener('resize', on, { signal: stop.signal });
-    for (const what of ['resize', 'scroll']) visualViewport?.addEventListener(what, on, { signal: stop.signal });
-    return () => stop.abort();
-  }, []);
 
   // The screen is made the first time it is opened, once its font is there: letters are measured only once.
   useEffect(() => {
@@ -215,31 +186,19 @@ export function Terminal({ open, accent, onClose }: { open: boolean; accent: str
   useEffect(() => { line.current?.look(SIZES[mono]![phone ? 1 : 0], motion, accent); }, [ready, mono, phone, motion, accent]);
   useEffect(() => {
     if (!ready || !open) return;
-    line.current!.begin();
+    line.current!.begin(folder.current);
+    folder.current = null;
     // The window is only a moment later there to be focused. On a phone that would bring up the keyboard unasked.
     const timer = touch ? undefined : setTimeout(() => line.current?.screen.focus(), 60);
     return () => { clearTimeout(timer); line.current?.pause(); line.current?.screen.blur(); setText(null); };
-  }, [ready, open, touch]);
+  }, [ready, open, touch, folder]);
 
-  /** Moves the window by its bar, or makes it larger by its corner. */
-  const drag = (e: Press<HTMLElement>, what: 'move' | 'size') => {
-    if (phone || full && what === 'size' || e.button || (what === 'move' && (e.target as Element).closest('button'))) return;
-    const el: HTMLElement = e.currentTarget; const from = placed(box.current, full); const [x, y] = [e.clientX, e.clientY]; const stop = new AbortController();
-    el.setPointerCapture(e.pointerId);
-    el.addEventListener('pointermove', (m: PointerEvent) => {
-      const [dx, dy] = [m.clientX - x, m.clientY - y];
-      if (full) return;
-      box.current = placed(what === 'move' ? { ...from, x: from.x + dx, y: from.y + dy } : { ...from, w: Math.min(from.w + dx, innerWidth - 10 - from.x), h: Math.min(from.h + dy, innerHeight - 112 - from.y) }, false);
-      lay.current();
-    }, { signal: stop.signal });
-    for (const over of ['pointerup', 'pointercancel']) el.addEventListener(over, () => stop.abort(), { signal: stop.signal });
-  };
   const back = () => { if (!touch || document.activeElement?.classList.contains('xterm-helper-textarea')) line.current?.screen.focus(); };
   const paste = async () => { try { line.current?.screen.paste(await navigator.clipboard.readText()); } catch { setState((s) => ({ ...s, note: 'The browser did not allow reading what you copied.' })); } back(); };
   const { tabs, on, lost, busy, note } = state;
   return (
     <section ref={frame} data-part="terminal" data-panel role="dialog" aria-label="Terminal" className="window" inert={!open}>
-      <header onPointerDown={(e) => drag(e, 'move')} onDoubleClick={(e) => { if (!phone && !(e.target as Element).closest('button')) setFull(!full); }}>
+      <header {...bar}>
         <div className="tabs" role="tablist" aria-label="Terminals">
           {tabs.map((t) => (
             <div key={t.id} className="tab" data-on={t.id === on || undefined} ref={(el) => { if (t.id === on) el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }}>

@@ -37,6 +37,9 @@ export function readSettings(saved: string | null, first = FIRST): Settings {
   })) as unknown as Settings;
 }
 
+/** Hours as the person chose them: like the device, or always 24 or 12. */
+export const hourCycleOf = (clock: string) => (clock === '24' ? 'h23' : clock === '12' ? 'h12' : (new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle ?? 'h23'));
+
 // All apps share this address and its storage, so the name says whose it is.
 const KEY = 'homeport settings';
 const first = () => ({ ...FIRST, motion: !matchMedia('(prefers-reduced-motion: reduce)').matches });

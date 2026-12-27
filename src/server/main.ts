@@ -66,6 +66,7 @@ async function learnNames() {
 
 const app = createApp({ version, config: () => config, problem: () => problem ?? gateway.problem ?? logoProblem(config), hosts });
 const server = createAdaptorServer({ fetch: app.fetch }) as Server;
+server.requestTimeout = 0; // a large upload may take as long as it takes
 const terminal = serveTerminal(server, () => config, hosts);
 try {
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(dashboardPort(config), '127.0.0.1', resolve); });

@@ -16,5 +16,7 @@ export interface View {
   problem: string | null;
   /** The command line of this computer: `locked` until the admin signs in, and null when the config does not turn it on. */
   terminal: 'open' | 'locked' | null;
+  /** The files of this computer, in the same way. */
+  files: 'open' | 'locked' | null;
   apps: AppView[];
 }

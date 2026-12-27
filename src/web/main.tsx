@@ -10,8 +10,8 @@ import { type FormEvent, type MouseEvent, type ReactNode, StrictMode, useCallbac
 import { createRoot } from 'react-dom/client';
 import type { AppState, AppView, View } from '../shared/types.ts';
 import { SettingsPanel, Switch } from './Settings.tsx';
-import { Desktop, type Model, type Open, dockRoom } from './desktop.ts';
-import { ACCENTS, FONTS, settings, useSettings } from './settings.ts';
+import { Desktop, type Model, type Open, type Win, dockRoom, isWindow } from './desktop.ts';
+import { ACCENTS, FONTS, hourCycleOf, settings, useSettings } from './settings.ts';
 
 async function send(path: string, json: object = {}) {
   const answer = await fetch(path, { method: 'POST', body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } }).catch(() => { throw new Error('The computer cannot be reached.'); });
@@ -61,8 +61,8 @@ function Clock() {
     document.addEventListener('visibilitychange', tick);
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', tick); };
   }, []);
-  const hourCycle = clock === '24' ? 'h23' : clock === '12' ? 'h12' : (new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle ?? 'h23');
-  const time = new Intl.DateTimeFormat('en-GB', { hour: hourCycle.startsWith('h2') ? '2-digit' : 'numeric', minute: '2-digit', hourCycle }).formatToParts(now).filter((p) => ['hour', 'literal', 'minute'].includes(p.type)).map((p) => p.value).join('').trim();
+  const hourCycle = hourCycleOf(clock);
+  const time = new Intl.DateTimeFormat('en-GB', { hour: hourCycle.startsWith('h2') ? '2-digit' : 'numeric', minute: '2-digit', hourCycle: hourCycle as 'h23' }).formatToParts(now).filter((p) => ['hour', 'literal', 'minute'].includes(p.type)).map((p) => p.value).join('').trim();
   return (
     <div data-part="clock" className="clock">
       <p>{new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(now)}</p>
@@ -71,7 +71,13 @@ function Clock() {
   );
 }
 
-const FOR_TERMINAL = 'The terminal can do everything on this computer that you can. It is only for the admin.';
+const Folder = () => <span className="icon system dark" aria-hidden="true"><svg viewBox="0 0 100 100"><path d="M6 24a9 9 0 0 1 9-9h19a9 9 0 0 1 7 3.300l5.200 6.200H85a9 9 0 0 1 9 9V60H6Z" fill="color-mix(in srgb, var(--accent), #5a1c10 38%)" /><rect x="6" y="35" width="88" height="49" rx="10" fill="var(--accent)" /></svg></span>;
+
+/** The windows that only the admin may open: what they are called, and what is said to anybody else. */
+const WINDOWS: Record<Win, { name: string; icon: () => ReactNode; about: string; noPassword: string }> = {
+  files: { name: 'Files', icon: Folder, about: 'The files of this computer are only for the admin.', noPassword: 'The files are only for the admin. Set a password on the computer first: homeport password' },
+  terminal: { name: 'Terminal', icon: Prompt, about: 'The terminal can do everything on this computer that you can. It is only for the admin.', noPassword: 'The terminal is only for the admin. Set a password on the computer first: homeport password' },
+};
 const Failure = ({ children }: { children: string }) => <pre role="alert" className="failure" dir="auto">{children}</pre>;
 
 function SignIn({ open, about, onClose, onDone }: { open: boolean; about: string; onClose: () => void; onDone: () => Promise<void> }) {
@@ -138,20 +144,24 @@ function colorOf(img: HTMLImageElement | null) {
 const useWidth = () => { const [w, set] = useState(innerWidth); useEffect(() => { const on = () => set(innerWidth); addEventListener('resize', on); return () => removeEventListener('resize', on); }, []); return w; };
 
 /** What has an address of its own, so that the back button of a phone closes it. */
-const placeOf = (what: Open) => (what === 'settings' || what === 'terminal' ? what : null);
+const placeOf = (what: Open) => (what === 'settings' || isWindow(what) ? what : null);
 const placeNow = () => (location.pathname.startsWith('/apps/') ? null : placeOf(location.hash.slice(1) as Open));
 function useOpen() {
   const [open, setOpen] = useState<{ what: Open; menuOf: string | null }>(() => ({ what: placeNow(), menuOf: null }));
   useEffect(() => {
+    // Opened by its address: a step before it, so that closing it leads to the desktop.
+    if (placeNow() && !(history.state as { own?: boolean } | null)?.own) { const { hash } = location; history.replaceState(null, '', location.pathname); history.pushState({ own: true, deep: 1 }, '', hash); }
     const back = () => setOpen((o) => { const what = placeNow(); return what ? { what, menuOf: null } : placeOf(o.what) ? { what: null, menuOf: null } : o; });
     addEventListener('popstate', back);
     return () => removeEventListener('popstate', back);
   }, []);
   const show = useCallback((what: Open, menuOf: string | null = null) => {
     const [there, next] = [placeNow(), placeOf(what)];
-    if (next && !there) history.pushState({ own: true }, '', `#${next}`);
+    const deep = (history.state as { deep?: number } | null)?.deep ?? 1;
+    // Every folder is a step of its own, and closing goes back over all of them.
+    if (next && (!there || (there === 'files' && next !== there))) history.pushState({ own: true, deep: there ? deep + 1 : 1 }, '', `#${next}`);
     else if (next && next !== there) history.replaceState(history.state, '', `#${next}`);
-    if (!next && there) { if ((history.state as { own?: boolean } | null)?.own) history.back(); else history.replaceState(null, '', location.pathname); }
+    if (!next && there) { if ((history.state as { own?: boolean } | null)?.own) history.go(-deep); else history.replaceState(null, '', location.pathname); }
     setOpen({ what, menuOf });
   }, []);
   return { ...open, show };
@@ -162,11 +172,13 @@ function App() {
   const { apps, control } = useApps(view, refresh);
   const chosen = useSettings();
   const { what: open, menuOf, show } = useOpen();
-  const [signIn, setSignIn] = useState<string | null>(null);
+  const [signIn, setSignIn] = useState<{ about: string; then?: Win } | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const width = useWidth();
   const [Terminal, setTerminal] = useState<typeof import('./Terminal.tsx').Terminal | null>(null);
+  const [Files, setFiles] = useState<typeof import('./Files.tsx').Files | null>(null);
+  const shellFolder = useRef<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const splash = useRef<HTMLDivElement>(null);
@@ -174,7 +186,7 @@ function App() {
   const away = /^\/apps\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
 
   useEffect(() => { if (!note) return; const timer = setTimeout(() => setNote(null), 6000); return () => clearTimeout(timer); }, [note]);
-  useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && open && open !== 'terminal') show(null); }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, [open, show]);
+  useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && open && !isWindow(open)) show(null); }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, [open, show]);
   // The keyboard goes into what was opened, and back to where it was afterwards.
   const cameFrom = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -185,11 +197,17 @@ function App() {
     return () => clearTimeout(timer);
   }, [open]);
   const terminal = view?.terminal ?? null;
+  const files = view?.files ?? null;
+  const doors = { terminal, files };
+  const windows = (['files', 'terminal'] as const).filter((win) => doors[win]);
   useEffect(() => { if (terminal === 'open' && !away) void import('./Terminal.tsx').then((m) => setTerminal(() => m.Terminal), () => {}); }, [terminal, away]);
+  useEffect(() => { if (files === 'open' && !away) void import('./Files.tsx').then((m) => setFiles(() => m.Files), () => {}); }, [files, away]);
   const canLogin = view?.canLogin ?? false;
-  const askForTerminal = useCallback(() => { if (canLogin) setSignIn(FOR_TERMINAL); else setNote('The terminal is only for the admin. Set a password on the computer first: homeport password'); }, [canLogin]);
+  const askFor = useCallback((win: Win) => { if (canLogin) setSignIn({ about: WINDOWS[win].about, then: win }); else setNote(WINDOWS[win].noPassword); }, [canLogin]);
   // Signed out meanwhile, or the address was opened directly.
-  useEffect(() => { if (view && open === 'terminal' && terminal !== 'open') { show(null); if (terminal === 'locked') askForTerminal(); } }, [view, open, terminal, show, askForTerminal]);
+  const shut = isWindow(open) ? doors[open] : 'open';
+  useEffect(() => { if (view && isWindow(open) && shut !== 'open') { show(null); if (shut === 'locked') askFor(open); } }, [view, open, shut, show, askFor]);
+  const signedOut = useCallback(() => void refresh(), [refresh]);
   // Coming back with the back button can show this page exactly as it was left.
   useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) { setLeaving(false); splash.current!.hidden = true; void refresh(); } }; addEventListener('pageshow', back); return () => removeEventListener('pageshow', back); }, [refresh]);
 
@@ -215,13 +233,13 @@ function App() {
     if (app.state === 'starting' || app.state === 'stopping' || leaving) return;
     if (app.state === 'running') { enter(app); return; }
     if (app.canStart) { show(null); void start(app, true); return; }
-    if (!view?.admin && view?.canLogin) setSignIn(`${app.name} isn't running. Sign in to start it.`);
+    if (!view?.admin && view?.canLogin) setSignIn({ about: `${app.name} isn't running. Sign in to start it.` });
     else setNote(view?.admin ? `${app.name} isn't running, and the config does not say how to start it.` : `${app.name} isn't running. Start it on the computer.`);
   };
   const choose = (id: string) => {
     if (id === '@apps') show(open === 'apps' ? null : 'apps');
     else if (id === '@settings') show(open === 'settings' ? null : 'settings');
-    else if (id === '@terminal') { if (terminal === 'locked') askForTerminal(); else show(open === 'terminal' ? null : 'terminal'); }
+    else if (isWindow(id.slice(1)) && id.startsWith('@')) { const win = id.slice(1) as Win; if (doors[win] === 'locked') askFor(win); else show(open === win ? null : win); }
     else { const app = apps.find((a) => a.id === id); if (app) launch(app); }
   };
 
@@ -246,7 +264,7 @@ function App() {
 
   const link = (app: AppView) => ({ href: `/apps/${app.id}/`, draggable: false, 'data-app': app.id, onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); launch(app); } });
   const slots = dockRoom(width);
-  const own = terminal ? 1 : 0;
+  const own = windows.length;
   const docked = apps.slice(0, Math.max(1, slots - 1 - own));
   const gearFits = docked.length + own + 2 <= slots;
   const chosenApp = apps.find((a) => a.id === menuOf);
@@ -269,18 +287,19 @@ function App() {
             {away ? <a href="/" dir="auto">{name}</a> : <h1 dir="auto">{name}</h1>}
             {!away && <button type="button" data-part="toggle" aria-label="Control centre" aria-expanded={open === 'control'} onClick={() => show(open === 'control' ? null : 'control')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="3" width="20" height="7.6" rx="3.8" /><rect x="2" y="13.4" width="20" height="7.6" rx="3.8" /><circle cx="6" cy="6.8" r="1.6" fill="currentColor" /><circle cx="18" cy="17.2" r="1.6" fill="currentColor" /></svg></button>}
           </header>
-          {away ? <AwayCard app={awayApp} view={view} onStart={() => void (awayApp && start(awayApp, false))} onSignIn={() => setSignIn('To start and stop apps on this computer.')} /> : (
+          {away ? <AwayCard app={awayApp} view={view} onStart={() => void (awayApp && start(awayApp, false))} onSignIn={() => setSignIn({ about: 'To start and stop apps on this computer.' })} /> : (
             <>
               <Clock />
               <nav data-part="apps" data-panel className="apps" aria-label="All apps" inert={open !== 'apps'}>
                 {apps.map((a) => <a key={a.id} data-tile {...link(a)}><Icon app={a} /><b dir="auto">{a.name}</b><small>{a.state === 'running' ? '\u00a0' : STATES[a.state]}</small></a>)}
-                {terminal && <button type="button" data-tile onClick={() => choose('@terminal')}><Prompt /><b>Terminal</b><small>{'\u00a0'}</small></button>}
+                {windows.map((win) => { const { name: title, icon: Sign } = WINDOWS[win]; return <button key={win} type="button" data-tile onClick={() => choose(`@${win}`)}><Sign /><b>{title}</b><small>{'\u00a0'}</small></button>; })}
                 <button type="button" data-tile onClick={() => show('settings')}><Gear /><b>Settings</b><small>{'\u00a0'}</small></button>
               </nav>
-              {Terminal && terminal === 'open' && <Terminal open={open === 'terminal'} accent={ACCENTS.find((a) => a.id === chosen.accent)!.color} onClose={() => show(null)} />}
-              <nav className="dock" aria-label="Dock" inert={(open === 'settings' && width < 940) || (open === 'terminal' && width < 620)}>
+              {Terminal && terminal === 'open' && <Terminal open={open === 'terminal'} accent={ACCENTS.find((a) => a.id === chosen.accent)!.color} folder={shellFolder} onClose={() => show(null)} />}
+              {Files && files === 'open' && <Files open={open === 'files'} terminal={terminal === 'open'} onTerminal={(folder) => { shellFolder.current = folder; show('terminal'); }} onClose={() => show(null)} onSignedOut={signedOut} />}
+              <nav className="dock" aria-label="Dock" inert={(open === 'settings' && width < 940) || (isWindow(open) && width < 620)}>
                 {docked.map((a) => <a key={a.id} data-dock={a.id} data-name={a.name} data-state={a.state} aria-label={`${a.name}, ${STATES[a.state].toLowerCase()}`} {...link(a)}><Icon app={a} /><u /></a>)}
-                {terminal && <button type="button" data-dock="@terminal" data-name="Terminal" aria-label="Terminal" aria-expanded={open === 'terminal'} onClick={() => choose('@terminal')}><Prompt /></button>}
+                {windows.map((win) => { const { name: title, icon: Sign } = WINDOWS[win]; return <button key={win} type="button" data-dock={`@${win}`} data-name={title} aria-label={title} aria-expanded={open === win} onClick={() => choose(`@${win}`)}><Sign /></button>; })}
                 {gearFits && <button type="button" data-dock="@settings" data-name="Settings" aria-label="Settings" onClick={() => choose('@settings')}><Gear /></button>}
                 <button type="button" data-dock="@apps" data-name="All apps" aria-label="All apps" aria-expanded={open === 'apps'} onClick={() => choose('@apps')}><Grid /></button>
               </nav>
@@ -290,7 +309,7 @@ function App() {
                   <button type="button" role="menuitem" onClick={() => { show(null); launch(chosenApp); }}>{chosenApp.state === 'stopped' && chosenApp.canStart ? 'Start and open' : 'Open'}</button>
                   {chosenApp.state === 'stopped' && chosenApp.canStart && <button type="button" role="menuitem" onClick={() => { show(null); void start(chosenApp, false); }}>Start</button>}
                   {chosenApp.state === 'running' && chosenApp.canStop && <button type="button" role="menuitem" onClick={() => { show(null); void control(chosenApp.id, 'stop'); }}>Stop</button>}
-                  {!view.admin && view.canLogin && <button type="button" role="menuitem" onClick={() => { show(null); setSignIn('To start and stop apps on this computer.'); }}>Sign in…</button>}
+                  {!view.admin && view.canLogin && <button type="button" role="menuitem" onClick={() => { show(null); setSignIn({ about: 'To start and stop apps on this computer.' }); }}>Sign in…</button>}
                 </>}
               </div>
               <section data-part="control" data-panel className="control" role="dialog" aria-label="Control centre" inert={open !== 'control'}>
@@ -302,10 +321,10 @@ function App() {
                   })}
                   {!apps.length && <p>{NO_APPS}</p>}
                 </div>
-                {!view.canLogin && !view.admin && <p>To start and stop apps {terminal && 'and use the terminal '}from here, set a password on the computer: <code>homeport password</code></p>}
+                {!view.canLogin && !view.admin && <p>To start and stop apps {windows.length > 0 && `and open ${windows.map((win) => (win === 'files' ? 'your files' : 'the terminal')).join(' and ')} `}from here, set a password on the computer: <code>homeport password</code></p>}
                 <footer>
                   <button type="button" className="quiet" onClick={() => show('settings')}>Settings</button>
-                  {view.admin ? <button type="button" className="quiet" onClick={() => void send('/api/logout').then(refresh, refresh)}>Sign out</button> : view.canLogin && <button type="button" className="main" onClick={() => setSignIn('To start and stop apps on this computer.')}>Sign in</button>}
+                  {view.admin ? <button type="button" className="quiet" onClick={() => void send('/api/logout').then(refresh, refresh)}>Sign out</button> : view.canLogin && <button type="button" className="main" onClick={() => setSignIn({ about: 'To start and stop apps on this computer.' })}>Sign in</button>}
                 </footer>
               </section>
               <SettingsPanel open={open === 'settings'} terminal={terminal === 'open'} onClose={() => show(null)} />
@@ -317,7 +336,7 @@ function App() {
         {open !== 'control' && notices}
         {view && !view.apps.length && !away && !open && <p>{NO_APPS}</p>}
       </div>
-      <SignIn open={signIn !== null} about={signIn ?? ''} onClose={() => setSignIn(null)} onDone={async () => { await refresh(); if (signIn === FOR_TERMINAL) show('terminal'); }} />
+      <SignIn open={signIn !== null} about={signIn?.about ?? ''} onClose={() => setSignIn(null)} onDone={async () => { await refresh(); if (signIn?.then) show(signIn.then); }} />
       <div ref={splash} className="splash" hidden aria-hidden="true" />
     </div>
   );

@@ -151,6 +151,7 @@ async function doctor() {
   }
   if ('config' in read) line(!!read.config.admin?.password, 'Admin', read.config.admin?.password ? read.config.admin.username : 'no password yet, so nobody can start and stop apps on the dashboard. Run: homeport password');
   if ('config' in read && read.config.terminal) line(!!read.config.admin?.password, 'Terminal', read.config.admin?.password ? 'on, for the admin' : 'on, but nobody can open it before there is a password. Run: homeport password');
+  if ('config' in read && read.config.files) line(!!read.config.admin?.password, 'Files', read.config.admin?.password ? 'on, for the admin' : 'on, but nobody can open them before there is a password. Run: homeport password');
   if (!ok) process.exitCode = 1;
 }
 

@@ -12,7 +12,7 @@ const home = freshHome();
 const { hashPassword } = await import('../src/server/access.ts');
 const { ensureHome, paths } = await import('../src/server/paths.ts');
 const root = path.join(import.meta.dirname, '..');
-const socketFile = path.join(paths.run, 'tty-1.sock');
+const socketFile = path.join(paths.run, 'tty-2.sock');
 let port = 0;
 let main: ChildProcess;
 let admin = { cookie: '' };
@@ -28,7 +28,7 @@ const view = async ({ cookie } = admin) => (await (await fetch(`http://127.0.0.1
 
 /** A page as the browser would be one, that only collects the text. */
 class Page {
-  text = ''; tabs: Tab[] = []; id = ''; size = [0, 0]; busy = ''; closed = false; screens = 0; draws = true; code: number | null | undefined;
+  text = ''; tabs: Tab[] = []; id = ''; size = [0, 0]; busy = ''; failed = ''; closed = false; screens = 0; draws = true; code: number | null | undefined;
   readonly socket: WebSocket;
   constructor(headers: Record<string, string> = {}) {
     this.socket = new WebSocket(`ws://127.0.0.1:${port}/api/terminal`, { headers: { origin: `http://127.0.0.1:${port}`, ...admin, ...headers } });
@@ -41,7 +41,8 @@ class Page {
     if (m.is === 'text') { this.text += m.text; if (this.draws) this.do({ do: 'drawn', count: m.text.length }); }
     if (m.is === 'size') this.size = [m.cols, m.rows];
     if (m.is === 'busy') this.busy = m.program;
-    if (m.is === 'gone') { this.code = m.code; this.id = ''; }
+    if (m.is === 'failed') this.failed = m.why;
+    if (m.is === 'gone' && m.id === this.id) { this.code = m.code; this.id = ''; }
   }
   do(m: ToTerminal) { this.socket.send(JSON.stringify(m)); }
   type(text: string) { this.do({ do: 'type', text }); }
@@ -96,6 +97,19 @@ describe('the terminal', () => {
     expect(fs.statSync(socketFile).mode & 0o077).toBe(0);
     page.type('echo "me=$(id -un) in=$PWD sum=$((6*7)) size=$(stty size) leak=[$HOMEPORT_HOME]"\r');
     await page.sees(`me=${os.userInfo().username} in=${home} sum=42 size=25 90 leak=[]`);
+  });
+  it('begins in another folder when asked to', async () => {
+    const other = await Page.open();
+    fs.mkdirSync(path.join(home, 'a folder'));
+    other.do({ do: 'new', cols: 90, rows: 25, folder: path.join(home, 'a folder') });
+    await until(() => other.id !== '', 'its screen');
+    other.type('echo "in=$PWD"; exit\r');
+    await other.sees(`in=${path.join(home, 'a folder')}`);
+    await until(() => other.tabs.length === 1, 'it to end');
+    other.do({ do: 'new', cols: 90, rows: 25, folder: path.join(home, 'gone') });
+    await until(() => other.failed !== '', 'the refusal');
+    expect(other.tabs.length).toBe(1);
+    other.socket.close();
   });
   it('shows the same terminal on another device, in the size of the one used last', async () => {
     const phone = await Page.open();

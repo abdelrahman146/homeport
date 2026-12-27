@@ -6,7 +6,7 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
   await self.clients.claim();
 })()));
 self.addEventListener('fetch', (e) => {
-  if (e.request.mode !== 'navigate' || new URL(e.request.url).pathname.startsWith('/apps/')) return;
+  if (e.request.mode !== 'navigate' || /^\/(apps|api)\//.test(new URL(e.request.url).pathname)) return; // downloads go straight to the browser
   const away = async () => (await (await caches.open(CACHE)).match('/offline.html')) ?? Response.error();
   e.respondWith(fetch(e.request).then((page) => (page.status === 502 ? away() : page), away));
 });

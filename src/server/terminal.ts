@@ -4,24 +4,26 @@ import http, { type IncomingMessage, type Server } from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
-import { isAdmin, isKnownHost, isSameOrigin } from './access.ts';
+import { doorFor, isKnownHost, isSameOrigin } from './access.ts';
 import type { Config } from './config.ts';
 import { log } from './log.ts';
 import { paths } from './paths.ts';
 
 /** The number goes up when what is said over it changes, so that a new page never talks to an old process. */
-const file = path.join(paths.run, 'tty-1.sock');
+const file = path.join(paths.run, 'tty-2.sock');
 export const COOKIE = 'homeport';
 const cookieOf = (req: IncomingMessage) => req.headers.cookie?.split(';').map((c) => c.trim()).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
 
 /** Only the admin gets a terminal. */
-export const terminalFor = (config: Pick<Config, 'terminal' | 'admin'>, token: string | undefined) => (!config.terminal ? null : isAdmin(config.admin, token) ? 'open' : 'locked');
+export const terminalFor = (config: Pick<Config, 'terminal' | 'admin'>, token: string | undefined) => doorFor(config.terminal, config.admin, token);
 
 const reach = () => new Promise<net.Socket | null>((resolve) => { const s = net.connect(file); s.once('connect', () => { s.removeAllListeners('error'); resolve(s); }).once('error', () => resolve(null)); });
 let starting: Promise<void> | null = null;
+const ask = (socketPath: string) => new Promise<void>((resolve) => { const req = http.request({ socketPath, path: '/quit', method: 'POST' }, (res) => { res.resume().once('end', resolve); }); req.once('error', () => resolve()).end(); });
 /** Starts the process that holds the terminals, unless it is there from before. */
 async function begin() {
   if (process.platform !== 'win32') fs.rmSync(file, { force: true }); // nobody answers there any more
+  for (const old of fs.readdirSync(paths.run)) if (/^tty-\d+\.sock$/.test(old)) await ask(path.join(paths.run, old)); // of an older version, which no page can reach
   const own = path.extname(import.meta.filename);
   const out = fs.openSync(path.join(paths.logs, 'terminal.log'), 'w', 0o600);
   const child = spawn(process.execPath, [...process.execArgv.filter((a) => !a.startsWith('--watch')), path.join(import.meta.dirname, `terminal-host${own}`), file], { detached: true, stdio: ['ignore', out, out], cwd: own === '.ts' ? process.cwd() : paths.home });
@@ -39,7 +41,7 @@ async function connect() {
   return reach();
 }
 /** Ends every terminal. */
-export const quitTerminals = () => new Promise<void>((resolve) => { const req = http.request({ socketPath: file, path: '/quit', method: 'POST' }, (res) => { res.resume().once('end', resolve); }); req.once('error', () => resolve()).end(); });
+export const quitTerminals = () => ask(file);
 
 export function serveTerminal(server: Server, config: () => Config, hosts: () => string[]) {
   const open = new Map<Duplex, string | undefined>();

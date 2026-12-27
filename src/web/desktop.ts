@@ -4,7 +4,11 @@ import { edgeOf, type Light, lightAt } from './scene.ts';
 import { HOURS, type Settings } from './settings.ts';
 import { WALLPAPERS } from './wallpapers.ts';
 
-export type Open = 'control' | 'apps' | 'settings' | 'terminal' | 'menu' | null;
+/** What opens as a window. One at a time. */
+const WINDOWS = ['terminal', 'files'] as const;
+export type Win = (typeof WINDOWS)[number];
+export const isWindow = (open: unknown): open is Win => WINDOWS.includes(open as Win);
+export type Open = 'control' | 'apps' | 'settings' | Win | 'menu' | null;
 export interface Model { open: Open; /** Whose menu is open. */ menuOf: string | null; settings: Settings; /** Dock items that hop because their app is starting. */ starting: Set<string>; /** The page of an app that does not answer. */ away: boolean; /** An app is about to fill the screen. */ leaving: boolean }
 export interface Calls { open(what: Open, menuOf?: string): void; choose(id: string): void }
 
@@ -36,7 +40,7 @@ export class Desktop {
   private swallow = 0; private stop = new AbortController();
   private s = {
     camX: new Spring(0, 26, 10), camY: new Spring(0, 26, 10), dark: new Spring(0, 40, 13), swell: new Spring(0, 260, 30), tip: new Spring(0, 420, 32), tipX: new Spring(0, 520, 40), tipW: new Spring(80, 520, 40),
-    menu: new Spring(0, 380, 28), control: new Spring(0, 260, 25), apps: new Spring(0, 210, 27), settings: new Spring(0, 200, 25), terminal: new Spring(0, 230, 27), leave: new Spring(0, 160, 24), size: new Spring(57, 260, 28),
+    menu: new Spring(0, 380, 28), control: new Spring(0, 260, 25), apps: new Spring(0, 210, 27), settings: new Spring(0, 200, 25), terminal: new Spring(0, 230, 27), files: new Spring(0, 230, 27), leave: new Spring(0, 160, 24), size: new Spring(57, 260, 28),
   };
 
   constructor(root: HTMLElement, canvas: HTMLCanvasElement, model: Model, calls: Calls) {
@@ -66,7 +70,7 @@ export class Desktop {
     });
     if (this.tipOf && !this.items.includes(this.tipOf)) this.tipOf = null;
     this.scrollable();
-    this.s.control.to = model.open === 'control' ? 1 : 0; this.s.apps.to = model.open === 'apps' ? 1 : 0; this.s.settings.to = model.open === 'settings' || model.away ? 1 : 0; this.s.terminal.to = model.open === 'terminal' && this.parts.has('terminal') ? 1 : 0; this.s.menu.to = model.open === 'menu' ? 1 : 0; this.s.leave.to = model.leaving ? 1 : 0;
+    this.s.control.to = model.open === 'control' ? 1 : 0; this.s.apps.to = model.open === 'apps' ? 1 : 0; this.s.settings.to = model.open === 'settings' || model.away ? 1 : 0; for (const win of WINDOWS) this.s[win].to = model.open === win && this.parts.has(win) ? 1 : 0; this.s.menu.to = model.open === 'menu' ? 1 : 0; this.s.leave.to = model.leaving ? 1 : 0;
     if (model.open === 'menu') { this.menuItem = this.items.find((i) => i.id === model.menuOf) ?? null; this.tipOf = null; this.s.swell.to = 0; }
     this.s.size.to = ICON[model.settings.dock]!;
     this.painted = -Infinity;
@@ -116,8 +120,8 @@ export class Desktop {
     this.root.addEventListener('focusout', () => { this.tipOf = null; }, { signal: this.stop.signal });
     if (matchMedia('(hover: none)').matches && !('requestPermission' in (window.DeviceOrientationEvent ?? {}))) this.followTilt();
   }
-  /** The window of the terminal reaches down to the dock. */
-  private onWindow = (e: MouseEvent) => this.model.open === 'terminal' && !!(e.target as Element).closest?.('[data-part="terminal"]');
+  /** A window reaches down to the dock. */
+  private onWindow = (e: MouseEvent) => isWindow(this.model.open) && !!(e.target as Element).closest?.(`[data-part="${this.model.open}"]`);
   private leaveDock() { this.s.swell.to = 0; this.tipOf = null; }
   private move(e: PointerEvent) {
     const { W, H, touch: t, model } = this;
@@ -142,7 +146,7 @@ export class Desktop {
     if (this.model.settings.tilt) this.askTilt();
     if (e.button || !e.isPrimary || this.model.leaving || on.closest('dialog, [data-still]')) return;
     const dock = this.inDock(e.clientX, e.clientY) && !on.closest('[data-panel]');
-    if (this.model.open && this.model.open !== 'apps' && this.model.open !== 'terminal' && !on.closest('[data-panel], [data-part="toggle"]') && !(dock && this.model.open === 'settings')) { this.calls.open(null); this.swallow = performance.now() + 500; return; }
+    if (this.model.open && this.model.open !== 'apps' && !isWindow(this.model.open) && !on.closest('[data-panel], [data-part="toggle"]') && !(dock && this.model.open === 'settings')) { this.calls.open(null); this.swallow = performance.now() + 500; return; }
     if (on.closest('[data-panel]') && this.model.open !== 'apps') return;
     const finger = e.pointerType !== 'mouse';
     this.touch = { x: e.clientX, y: e.clientY, lastY: e.clientY, at: e.timeStamp, speed: 0, dock, finger, moved: false, drag: null, hold: undefined };
@@ -212,7 +216,7 @@ export class Desktop {
     if (this.items.length) {
       const gap = gapFor(W); const n = this.items.length; const room = W >= WIDE ? W - 434 * aside : W;
       const base = (this.base = Math.max(30, Math.min(phone ? Math.min(62, s.size.x + 4) : s.size.x, (room - 40 - 2 * PAD - gap * (n - 1)) / n)));
-      const away = Math.max(W < WIDE ? aside : 0, phone ? clamp(s.terminal.x, 0, 1) : 0) * (base + 60);
+      const away = Math.max(W < WIDE ? aside : 0, phone ? clamp(Math.max(s.terminal.x, s.files.x), 0, 1) : 0) * (base + 60);
       let at = middle - (n * base + (n - 1) * gap) / 2; const reach = base * 2.7; const most = settings.swell ? (phone ? 0.42 : 0.6) : 0;
       for (const item of this.items) { const q = this.over === null ? 9 : Math.abs(this.over - at - base / 2) / reach; at += base + gap; item.swell.to = 1 + most * s.swell.to * (q < 1 ? Math.cos((q * Math.PI) / 2) ** 2 : 0); item.swell.step(dt); item.press.step(dt); }
       const width = (this.dockWidth = this.items.reduce((sum, i) => sum + base * i.swell.x, 0) + gap * (n - 1)); let x = middle - width / 2; const bottom = H - Math.max(phone ? 20 : 12, this.safe.bottom) - PAD - 5;
@@ -225,7 +229,7 @@ export class Desktop {
       });
       panes[0] = { x: middle - width / 2 - PAD, y: bottom - base - PAD + this.items[0]!.rise.x + away, w: width + 2 * PAD, h: base + 2 * PAD + 5, round: Math.min(30, base * 0.24 + PAD + 3), tint: lerp(0.13, 0.22, s.dark.x) + 0.12 * against * s.dark.x };
 
-      const tip = this.parts.get('tip'); const shown = this.tipOf && !this.touch?.drag && model.open !== 'apps' && model.open !== 'terminal' ? this.tipOf : null;
+      const tip = this.parts.get('tip'); const shown = this.tipOf && !this.touch?.drag && model.open !== 'apps' && !isWindow(model.open) ? this.tipOf : null;
       s.tip.to = shown ? 1 : 0;
       if (tip) {
         if (shown) { const name = shown.el.dataset.name ?? ''; if (name !== this.tipText) { this.tipText = tip.textContent = name; s.tipW.to = tip.offsetWidth; } if (s.tip.x < 0.05) { s.tipX.jump(shown.x); s.tipW.jump(tip.offsetWidth); } s.tipX.to = shown.x; this.tipTop = shown.top; }
@@ -255,16 +259,17 @@ export class Desktop {
       if (k > 0.005) panes[4] = { x, y, w, h, round: 34, tint: tint(0.6) };
       put(sheet, `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`, k > 0.01 ? 1 : 0);
     }
-    const terminal = this.parts.get('terminal');
-    if (terminal) {
+    for (const win of WINDOWS) {
+      const el = this.parts.get(win); const spring = s[win];
+      if (!el) continue;
       // It grows out of its icon in the dock, and goes back there.
-      const k = clamp(s.terminal.x, 0, 1.03); const [x, y, w, h] = [terminal.offsetLeft, terminal.offsetTop, terminal.offsetWidth, terminal.offsetHeight];
-      const icon = this.items.find((i) => i.id === '@terminal'); const [fx, fy] = [icon?.x ?? middle, icon ? icon.top + this.base / 2 : H];
+      const k = clamp(spring.x, 0, 1.03); const [x, y, w, h] = [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight];
+      const icon = this.items.find((i) => i.id === `@${win}`); const [fx, fy] = [icon?.x ?? middle, icon ? icon.top + this.base / 2 : H];
       const size = lerp(0.08, 1, k); const [mx, my] = [lerp(fx, x + w / 2, k), lerp(fy, y + h / 2, k)];
-      const resting = !s.terminal.moving && k > 0.99;
-      put(terminal, resting ? 'none' : `translate3d(${(mx - x - w / 2).toFixed(1)}px,${(my - y - h / 2).toFixed(1)}px,0) scale(${size.toFixed(4)})`, clamp(k * 3 - 0.3, 0, 1));
-      if (k > 0.02 && !phone && s.terminal.x > s.settings.x) panes[4] = { x: mx - (w * size) / 2, y: my - (h * size) / 2, w: w * size, h: h * size, round: 24 * size, tint: 0.3 * clamp(k * 3, 0, 1) };
-      const now4 = `${x} ${y} ${w} ${h}`;
+      const resting = !spring.moving && k > 0.99;
+      put(el, resting ? 'none' : `translate3d(${(mx - x - w / 2).toFixed(1)}px,${(my - y - h / 2).toFixed(1)}px,0) scale(${size.toFixed(4)})`, clamp(k * 3 - 0.3, 0, 1));
+      if (k > 0.02 && !phone && spring.x > s.settings.x && spring.to >= Math.max(...WINDOWS.map((other) => s[other].to))) panes[4] = { x: mx - (w * size) / 2, y: my - (h * size) / 2, w: w * size, h: h * size, round: 24 * size, tint: 0.3 * clamp(k * 3, 0, 1) };
+      const now4 = `${win} ${x} ${y} ${w} ${h}`;
       if (k > 0.02 && now4 !== this.windowAt) { this.windowAt = now4; this.stale = true; }
       covered = Math.max(covered, clamp(k * 1.4, 0, 1));
     }
@@ -301,8 +306,9 @@ export class Desktop {
   /** The colour behind the clock of a phone. It changes at once to where the page is going. */
   private paintEdge() {
     if (this.model.leaving) return; // main.tsx gave it the colour of the app that opens
-    const full = this.s.terminal.to && this.W < 620;
-    const color = full ? '#160e20' : edgeOf(this.light.colors['--top']!, this.glass.works ? DIMMED * this.s.apps.to : 0);
+    const full = this.W < 620 && isWindow(this.model.open) && this.parts.has(this.model.open);
+    // The colours of .window and .files in styles.css
+    const color = full ? (this.model.open === 'files' && !this.darkGlass() ? '#fbf6f4' : '#160e20') : edgeOf(this.light.colors['--top']!, this.glass.works ? DIMMED * this.s.apps.to : 0);
     document.documentElement.style.setProperty('--edge', color);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
   }

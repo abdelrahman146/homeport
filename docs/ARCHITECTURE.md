@@ -8,8 +8,11 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | nginx: writing its config, running and restarting it | `src/server/nginx.ts` |
 | Apps: whether they answer, starting and stopping | `src/server/apps.ts` |
 | Who may do what: names, sign-in | `src/server/access.ts` |
+| Files: looking around, changing, downloading, uploading | `src/server/files.ts` |
+| Files: their window, and what is being uploaded | `src/web/Files.tsx`, `src/web/uploads.ts` |
 | Terminal: who may in, and the process that holds the shells | `src/server/terminal.ts`, `src/server/terminal-host.ts` |
 | Terminal: its window | `src/web/Terminal.tsx` |
+| What windows share: place, size, moving them | `src/web/window.ts` |
 | Dashboard and its API | `src/server/app.ts`, `src/web` |
 | Icons and the picture for links, drawn from the logo | `src/server/logo.ts`, `src/server/draw.ts`, `assets` |
 | The desktop: where everything is, gestures, motion | `src/web/desktop.ts`, `src/web/motion.ts` |
@@ -48,6 +51,16 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 * The browser sends only the id of an app. Commands come from the config alone.
 * After four wrong passwords each try has to wait, up to a minute.
 
+## Files
+
+* Everything is under `/api/files`, for the admin only. Paths are whole ones, and what the user of the computer may do is the only limit.
+* An upload is the plain body of a request. It is written to a hidden `.homeport-….part` file beside its place, and gets a free name only when all of it has arrived. So nothing is replaced, and an interrupted upload leaves nothing.
+* A download is always an attachment, with a policy that keeps it from running. A page among the files must never act in the name of the admin, and views of files have to respect that too.
+* Folders are packed while they are sent. What could not be read is listed in `Not included.txt`.
+* The Trash is that of macOS, asked through `osascript`. Nothing is deleted for good.
+* Reading a protected folder waits until the person at the Mac has answered macOS. So items in the home folder are not counted, and the same folder is only read once at a time.
+* Every folder is a step in the history of the browser, with its path in the state and not in the address.
+
 ## The terminal
 
 * The page opens one WebSocket, `/api/terminal`. `terminal.ts` checks it and passes it on, unread, to `terminal-host.ts`, a process of its own behind a socket file only the user can open. So shells outlive a restart or an update of Homeport. It ends by itself when there are no shells and no pages, or when the terminal is turned off.
@@ -55,7 +68,7 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 * The host keeps the screen of every shell. A page that arrives gets it as it is now, then what follows. A page that falls behind is skipped, and gets the screen again once it has caught up.
 * All devices see the same shells. The one used last decides the size.
 * The host answers programs that ask about the terminal, and the pages keep silent, so that there is one answer.
-* `src/shared/terminal.ts` is what both sides say. When it changes, raise the number in the name of the socket file.
+* `src/shared/terminal.ts` is what both sides say. When it changes, raise the number in the name of the socket file. The first terminal after that ends the older process.
 
 ## Room for more
 

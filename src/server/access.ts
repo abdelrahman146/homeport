@@ -40,6 +40,9 @@ export async function login(admin: Config['admin'], username: string, password: 
   return { token: sign(admin.password, Date.now() + SESSION * 1000) };
 }
 
+/** What only the admin may open, if the config turns it on at all. */
+export const doorFor = (on: boolean, admin: Config['admin'], token: string | undefined) => (!on ? null : isAdmin(admin, token) ? 'open' : 'locked');
+
 export const SESSION = 30 * 24 * 60 * 60;
 function secret() {
   try { return fs.readFileSync(paths.secret, 'utf8'); } catch {

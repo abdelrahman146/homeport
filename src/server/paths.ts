@@ -47,6 +47,9 @@ admin:
 # Set the password with: homeport password
 # terminal: true
 
+# Your files on the dashboard, to look around, download and upload. Only the admin can open them.
+# files: true
+
 # Each app is served at /apps/<its key>/. For example:
 #
 #   notes:
