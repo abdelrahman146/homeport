@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import { createAdaptorServer } from '@hono/node-server';
 import path from 'node:path';
 import { createApp } from './app.ts';
+import { closeComputer, watchComputer } from './computer.ts';
 import { type Config, parseConfig, readConfig } from './config.ts';
 import { log, pruneLogs } from './log.ts';
 import { drawnFor, logoProblem } from './logo.ts';
@@ -39,6 +40,7 @@ const refresh = () => (queue = queue.then(async () => {
   let found = 'problem' in read ? read.problem : null;
   if ('config' in read) config = { ...read.config, port };
   terminal.check();
+  watchComputer(config.computer);
   let wrong = await gateway.apply(render(config, hosts()));
   if (wrong?.includes(`${path.sep}extra${path.sep}`)) {
     // A mistake in the user's own rules must not take everything else down.
@@ -94,6 +96,7 @@ async function stop() {
   server.close();
   server.closeAllConnections();
   terminal.close();
+  closeComputer();
   await gateway.stop();
   fs.rmSync(paths.state, { force: true });
   log.info('stopped');

@@ -31,6 +31,8 @@ const configSchema = z.strictObject({
   notes: z.boolean().default(false),
   /** Projects and scripts on the dashboard, to edit and to run. */
   code: z.boolean().default(false),
+  /** How this computer is doing, and quitting what runs on it. */
+  computer: z.boolean().default(false),
   apps: z.record(z.string(), appSchema).nullish().transform((apps) => apps ?? {}),
 }).superRefine((c, ctx) => {
   for (const [id, app] of Object.entries(c.apps)) {

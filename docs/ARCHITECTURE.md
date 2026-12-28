@@ -29,6 +29,10 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | What the editors share, and what the terminals share | `src/web/writing.ts`, `src/web/screen.ts` |
 | Terminal: who may in, and the process that holds the shells | `src/server/terminal.ts`, `src/server/terminal-host.ts` |
 | Terminal: its window | `src/web/Terminal.tsx` |
+| Computer: what macOS says about it | `src/server/readings.ts` |
+| Computer: programs, whose a process is, ports, quitting | `src/server/programs.ts` |
+| Computer: the past, the sentence, staying awake, its API | `src/server/computer.ts` |
+| Computer: its window | `src/web/Computer.tsx` |
 | What windows share: place, size, moving them | `src/web/window.ts` |
 | Dashboard and its API | `src/server/app.ts`, `src/web` |
 | Icons and the picture for links, drawn from the logo | `src/server/logo.ts`, `src/server/draw.ts`, `assets` |
@@ -117,9 +121,20 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 * The host answers programs that ask about the terminal, and the pages keep silent, so that there is one answer.
 * `src/shared/terminal.ts` is what both sides say. When it changes, raise the number in the name of the socket file. The first terminal after that ends the older process.
 
+## Computer
+
+* Everything is read with programs that come with macOS, and none of them needs a permission. `readings.ts` and `programs.ts` have one function for each that understands its words, and these are tested with texts.
+* Every 15 seconds one look is added to the history: minutes, kept for a day in memory, and written to `run/past.json` every ten minutes and at the end. While the computer sleeps nothing is measured, and the line has a hole there. When `computer` is off, nothing is measured at all.
+* The page asks every three seconds while somebody looks. Answers are kept for a moment, so several pages cost no more than one.
+* Whose a process is: first what Homeport knows (its own apps, the terminals, itself), then the app that macOS holds responsible, then the project it was started in, then its own name. The question about the responsible app has no public function. When it is gone one day, the folder of the program answers instead.
+* The page names an app to quit by its place, and the server looks again whether it may be: only apps that macOS counts as open, never those of macOS itself, and never Tailscale. Nothing is ever forced to quit.
+* A listening program is ended by its number and the time it began, because numbers are used again. It gets five seconds to end by itself.
+* Staying awake is `caffeinate -s`, which only counts while there is power, and ends with Homeport.
+* Tests only look at the real computer. They never send a request to quit an app that exists, and only end a server they started.
+
 ## Room for more
 
-Computer status, several computers, public sharing, widgets and notifications are planned, and none of them is built. What they can rest on: `/api/view` describes everything the dashboard shows, Tailscale is one file with "send the address here" and "take it back", and the system-specific part is one file as well.
+Several computers, public sharing, widgets and notifications are planned, and none of them is built. What they can rest on: `/api/view` describes everything the dashboard shows, Tailscale is one file with "send the address here" and "take it back", and the system-specific part is one file as well.
 
 ## The logo
 

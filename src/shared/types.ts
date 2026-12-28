@@ -20,5 +20,6 @@ export interface View {
   files: 'open' | 'locked' | null;
   notes: 'open' | 'locked' | null;
   code: 'open' | 'locked' | null;
+  computer: 'open' | 'locked' | null;
   apps: AppView[];
 }

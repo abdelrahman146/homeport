@@ -154,6 +154,7 @@ async function doctor() {
   if ('config' in read && read.config.files) line(!!read.config.admin?.password, 'Files', read.config.admin?.password ? 'on, for the admin' : 'on, but nobody can open them before there is a password. Run: homeport password');
   if ('config' in read && read.config.notes) line(!!read.config.admin?.password, 'Notes', read.config.admin?.password ? 'on, for the admin' : 'on, but nobody can open them before there is a password. Run: homeport password');
   if ('config' in read && read.config.code) line(!!read.config.admin?.password, 'Code', read.config.admin?.password ? 'on, for the admin' : 'on, but nobody can open it before there is a password. Run: homeport password');
+  if ('config' in read && read.config.computer) line(!!read.config.admin?.password, 'Computer', read.config.admin?.password ? 'on, for the admin' : 'on, but nobody can open it before there is a password. Run: homeport password');
   if (!ok) process.exitCode = 1;
 }
 

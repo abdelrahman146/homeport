@@ -29,6 +29,7 @@ your phone → Tailscale (https) → nginx ─┬─ /              the dashboar
 - **Notes, if you want them.** Write on the laptop, go on writing on the phone. They stay plain Markdown files on your Mac.
 - **Code, if you want it.** Read projects, make small fixes, run them and their tests, from the sofa as well. Everything runs on your Mac.
 - **A terminal, if you want one.** The command line of your Mac in a window or on your phone, with shells that go on when you close it.
+- **How your Mac is doing, if you want it.** One sentence says whether everything is fine. Behind it are memory, storage, battery and what uses them, and you can quit a program from the train.
 - **Works on a phone.** Add it to the home screen, and it opens like an app.
 - **Yours to name.** Your own name, your own logo.
 - **No cloud, no account, no tracking.** Homeport listens only on your computer.
@@ -82,7 +83,7 @@ apps:
 
 Only `name` and `port` are needed for an app. If there is a mistake in the file, Homeport goes on with the last good version and tells you the line, in `homeport status` and to the admin on the dashboard.
 
-`files: true` adds [your files](#files), `notes: true` adds [notes](#notes), `code: true` adds [code](#code), and `terminal: true` adds [a terminal](#the-terminal).
+`files: true` adds [your files](#files), `notes: true` adds [notes](#notes), `code: true` adds [code](#code), `terminal: true` adds [a terminal](#the-terminal), and `computer: true` adds [the computer itself](#computer).
 
 `hosts` lists more names this computer may be reached by. Those from Tailscale are known already. Rules of your own for nginx go into `~/homeport/nginx/extra/*.conf`.
 
@@ -167,6 +168,23 @@ This puts the command line of your Mac into the dock: your own shell with your o
 > [!WARNING]
 > The terminal can do everything you can do on that Mac, so only the admin can open it. Choose a strong password, on the Mac, with `homeport password`. The terminal is off until you turn it on.
 
+## Computer
+
+```yaml
+computer: true
+```
+
+A sentence at the top says how this Mac is doing, and names what is wrong when something is. Below it are the processor, memory, storage, battery, network and open ports.
+
+- **The last hour and the last day** of each, as a line. It is measured every 15 seconds while Homeport runs, and kept on the Mac.
+- **What uses it**, by the names you know: everything that belongs to a program is counted together, and what was started in a project carries the name of its folder.
+- **Quit** asks a program to close by itself, as its own menu does, so it can still ask about unsaved work, on the screen of the Mac. Your own apps have Stop instead. What macOS needs has no button, and neither has Tailscale, because without it you could not come back.
+- **Open ports** lists the programs that answer on this Mac, with their folder and since when. A server that you started and forgot can be ended there.
+- **Stay awake while plugged in** keeps the Mac reachable from your phone. You find it under Battery, and it is off until you turn it on. With its lid closed a laptop still sleeps.
+
+> [!WARNING]
+> The admin can quit programs from here, also from far away. The window is off until you turn it on.
+
 ## Make it yours
 
 <img src="docs/images/settings.jpg" alt="The settings beside the desktop, with a choice of seven backgrounds, over an aurora at night" />
@@ -182,7 +200,7 @@ The settings hold the background and its light, the theme, an accent colour, eig
 
 - Homeport only listens on `127.0.0.1`, so other devices get in through Tailscale alone. Let your apps listen there too, and not on `0.0.0.0`.
 - Everybody who can reach that address in your tailnet can see the dashboard and open the apps. Starting and stopping them needs the admin password. If an app has to be private, it needs a sign-in of its own.
-- Only add apps you trust. They share one address, so the code of an app could use your admin sign-in while you are signed in, and with it your files, your notes, your code and the terminal.
+- Only add apps you trust. They share one address, so the code of an app could use your admin sign-in while you are signed in, and with it your files, your notes, your code, the terminal and the programs that run.
 
 ## Commands
 
@@ -193,7 +211,7 @@ The settings hold the background and its light, the theme, an accent colour, eig
 | `homeport status` | Shows Homeport, its address and your apps |
 | `homeport open` | Opens the dashboard |
 | `homeport connect` | Sends your Tailscale address to Homeport. Asks before it replaces something. |
-| `homeport password` | Sets the admin, who may start and stop apps and open the files, the notes and the terminal |
+| `homeport password` | Sets the admin, who may start and stop apps and open the files, the notes, the code, the terminal and the computer |
 | `homeport app list`, `app start <app>`, `app stop <app>` | Controls your apps, without signing in |
 | `homeport logs`, `doctor` | Shows today's log, checks that everything is there |
 | `homeport uninstall` | Removes Homeport and keeps your config |

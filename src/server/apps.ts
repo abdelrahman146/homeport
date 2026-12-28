@@ -28,7 +28,7 @@ const surroundings = () => Object.fromEntries(['HOME', 'USER', 'LOGNAME', 'SHELL
 /** When a process began. Together with its number it names one process for good; numbers alone are used again. */
 const beganAt = (pid: number) => spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).stdout?.trim() ?? '';
 /** What `start` began and is still there, such as a server that does not go to the background by itself. */
-function begun(id: string): number | null {
+export function begun(id: string): number | null {
   try {
     const { pid, at } = JSON.parse(fs.readFileSync(begunFile(id), 'utf8')) as { pid: number; at: string };
     return at && beganAt(pid) === at ? pid : null;

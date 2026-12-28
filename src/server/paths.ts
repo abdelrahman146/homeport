@@ -13,11 +13,13 @@ export const LABEL = HOME === usual ? 'homeport' : `homeport.${createHash('sha25
 const at = (...parts: string[]) => path.join(HOME, ...parts);
 export const paths = {
   home: HOME, config: at('config.yaml'), app: at('app'), icons: at('icons'), logs: at('logs'), favourites: at('favourites.json'),
+  /** What was chosen in the window about this computer. */
+  computer: at('computer.json'),
   /** Programs that understand languages, installed from the dashboard. */
   helpers: at('helpers'),
   nginx: at('nginx'), nginxConfig: at('nginx', 'nginx.conf'), extra: at('nginx', 'extra'),
   /** What Homeport remembers while it runs. Nothing in here has to be kept. */
-  run: at('run'), state: at('run', 'state.json'), secret: at('run', 'secret'), lastGood: at('run', 'last-good.yaml'), names: at('run', 'names.json'), nginxPid: at('run', 'nginx.pid'),
+  run: at('run'), state: at('run', 'state.json'), secret: at('run', 'secret'), lastGood: at('run', 'last-good.yaml'), names: at('run', 'names.json'), nginxPid: at('run', 'nginx.pid'), past: at('run', 'past.json'),
 };
 
 export function writeFileAtomic(file: string, text: string, mode = 0o600) {
@@ -58,6 +60,10 @@ admin:
 # Projects and scripts, to read, edit and run on this computer. It can do everything you can do on this computer. Only
 # the admin can open it.
 # code: true
+
+# How this computer is doing: processor, memory, storage, battery, network, and what uses them. Only the admin can
+# open it, and quit programs from there.
+# computer: true
 
 # Each app is served at /apps/<its key>/. For example:
 #

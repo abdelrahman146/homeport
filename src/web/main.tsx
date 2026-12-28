@@ -78,12 +78,15 @@ const Leaf = () => <span className="icon system dark" aria-hidden="true"><svg vi
 
 const Angles = () => <span className="icon system dark" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round"><path stroke="var(--accent)" d="M30 28L8 50l22 22M70 28l22 22-22 22" /><path stroke="currentColor" d="M58 18L42 82" /></svg></span>;
 
+const Pulse = () => <span className="icon system dark" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none" stroke="var(--accent)" strokeWidth="9.500" strokeLinecap="round" strokeLinejoin="round"><path d="M7 53h19l13-30 21 56 13-26h20" /></svg></span>;
+
 /** The windows that only the admin may open: what they are called, and what is said to anybody else. */
 const WINDOWS: Record<Win, { name: string; icon: () => ReactNode; about: string; noPassword: string }> = {
   files: { name: 'Files', icon: Folder, about: 'The files of this computer are only for the admin.', noPassword: 'The files are only for the admin. Set a password on the computer first: homeport password' },
   notes: { name: 'Notes', icon: Leaf, about: 'The notes on this computer are only for the admin.', noPassword: 'The notes are only for the admin. Set a password on the computer first: homeport password' },
   code: { name: 'Code', icon: Angles, about: 'Code can read, change and run everything on this computer that you can. It is only for the admin.', noPassword: 'Code is only for the admin. Set a password on the computer first: homeport password' },
   terminal: { name: 'Terminal', icon: Prompt, about: 'The terminal can do everything on this computer that you can. It is only for the admin.', noPassword: 'The terminal is only for the admin. Set a password on the computer first: homeport password' },
+  computer: { name: 'Computer', icon: Pulse, about: 'How this computer is doing, and what runs on it, is only for the admin.', noPassword: 'This is only for the admin. Set a password on the computer first: homeport password' },
 };
 const Failure = ({ children }: { children: string }) => <pre role="alert" className="failure" dir="auto">{children}</pre>;
 
@@ -166,7 +169,7 @@ function useOpen() {
     const [there, next] = [placeNow(), placeOf(what)];
     const deep = (history.state as { deep?: number } | null)?.deep ?? 1;
     // Every folder, note and file is a step of its own, and closing goes back over all of them.
-    if (next && (!there || (['files', 'notes', 'code'].includes(there) && next !== there))) history.pushState({ own: true, deep: there ? deep + 1 : 1 }, '', `#${next}`);
+    if (next && (!there || (['files', 'notes', 'code', 'computer'].includes(there) && next !== there))) history.pushState({ own: true, deep: there ? deep + 1 : 1 }, '', `#${next}`);
     else if (next && next !== there) history.replaceState(history.state, '', `#${next}`);
     if (!next && there) { if ((history.state as { own?: boolean } | null)?.own) history.go(-deep); else history.replaceState(null, '', location.pathname); }
     setOpen({ what, menuOf });
@@ -187,6 +190,7 @@ function App() {
   const [Files, setFiles] = useState<typeof import('./Files.tsx').Files | null>(null);
   const [Notes, setNotes] = useState<typeof import('./Notes.tsx').Notes | null>(null);
   const [Code, setCode] = useState<typeof import('./Code.tsx').Code | null>(null);
+  const [Computer, setComputer] = useState<typeof import('./Computer.tsx').Computer | null>(null);
   const noteToOpen = useRef<string | null>(null);
   const codeToOpen = useRef<{ path: string; folder: boolean } | null>(null);
   const shellFolder = useRef<string | null>(null);
@@ -211,12 +215,14 @@ function App() {
   const files = view?.files ?? null;
   const notes = view?.notes ?? null;
   const code = view?.code ?? null;
-  const doors = { terminal, files, notes, code };
-  const windows = (['files', 'notes', 'code', 'terminal'] as const).filter((win) => doors[win]);
+  const computer = view?.computer ?? null;
+  const doors = { terminal, files, notes, code, computer };
+  const windows = (['files', 'notes', 'code', 'terminal', 'computer'] as const).filter((win) => doors[win]);
   useEffect(() => { if (terminal === 'open' && !away) void import('./Terminal.tsx').then((m) => setTerminal(() => m.Terminal), () => {}); }, [terminal, away]);
   useEffect(() => { if (files === 'open' && !away) void import('./Files.tsx').then((m) => setFiles(() => m.Files), () => {}); }, [files, away]);
   useEffect(() => { if (notes === 'open' && !away) void import('./Notes.tsx').then((m) => setNotes(() => m.Notes), () => {}); }, [notes, away]);
   useEffect(() => { if (code === 'open' && !away) void import('./Code.tsx').then((m) => setCode(() => m.Code), () => {}); }, [code, away]);
+  useEffect(() => { if (computer === 'open' && !away) void import('./Computer.tsx').then((m) => setComputer(() => m.Computer), () => {}); }, [computer, away]);
   const canLogin = view?.canLogin ?? false;
   const askFor = useCallback((win: Win) => { if (canLogin) setSignIn({ about: WINDOWS[win].about, then: win }); else setNote(WINDOWS[win].noPassword); }, [canLogin]);
   // Signed out meanwhile, or the address was opened directly.
@@ -279,7 +285,9 @@ function App() {
 
   const link = (app: AppView) => ({ href: `/apps/${app.id}/`, draggable: false, 'data-app': app.id, onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); launch(app); } });
   const slots = dockRoom(width);
-  const own = windows.length;
+  /** On a phone not all of them fit beside an app. The last ones are then found in "All apps". */
+  const dockedWindows = windows.slice(0, Math.max(4, slots - 2));
+  const own = dockedWindows.length;
   const docked = apps.slice(0, Math.max(1, slots - 1 - own));
   const gearFits = docked.length + own + 2 <= slots;
   const chosenApp = apps.find((a) => a.id === menuOf);
@@ -314,9 +322,10 @@ function App() {
               {Files && files === 'open' && <Files open={open === 'files'} terminal={terminal === 'open'} onTerminal={(folder) => { shellFolder.current = folder; show('terminal'); }} onNote={notes === 'open' ? (path) => { noteToOpen.current = path; show('notes'); } : null} onCode={code === 'open' ? (path, folder) => { codeToOpen.current = { path, folder }; show('code'); } : null} onClose={() => show(null)} onSignedOut={signedOut} />}
               {Notes && notes === 'open' && <Notes open={open === 'notes'} wanted={noteToOpen} onClose={() => show(null)} onSignedOut={signedOut} />}
               {Code && code === 'open' && <Code open={open === 'code'} wanted={codeToOpen} terminal={terminal === 'open'} accent={ACCENTS.find((a) => a.id === chosen.accent)!.color} onTerminal={(folder) => { shellFolder.current = folder; show('terminal'); }} onClose={() => show(null)} onSignedOut={signedOut} />}
+              {Computer && computer === 'open' && <Computer open={open === 'computer'} apps={apps} onTerminal={terminal === 'open' ? () => show('terminal') : null} onChanged={signedOut} onClose={() => show(null)} onSignedOut={signedOut} />}
               <nav className="dock" aria-label="Dock" inert={(open === 'settings' && width < 940) || (isWindow(open) && fills())}>
                 {docked.map((a) => <a key={a.id} data-dock={a.id} data-name={a.name} data-state={a.state} aria-label={`${a.name}, ${STATES[a.state].toLowerCase()}`} {...link(a)}><Icon app={a} /><u /></a>)}
-                {windows.map((win) => { const { name: title, icon: Sign } = WINDOWS[win]; return <button key={win} type="button" data-dock={`@${win}`} data-name={title} aria-label={title} aria-expanded={open === win} onClick={() => choose(`@${win}`)}><Sign /></button>; })}
+                {dockedWindows.map((win) => { const { name: title, icon: Sign } = WINDOWS[win]; return <button key={win} type="button" data-dock={`@${win}`} data-name={title} aria-label={title} aria-expanded={open === win} onClick={() => choose(`@${win}`)}><Sign /></button>; })}
                 {gearFits && <button type="button" data-dock="@settings" data-name="Settings" aria-label="Settings" onClick={() => choose('@settings')}><Gear /></button>}
                 <button type="button" data-dock="@apps" data-name="All apps" aria-label="All apps" aria-expanded={open === 'apps'} onClick={() => choose('@apps')}><Grid /></button>
               </nav>
@@ -338,7 +347,7 @@ function App() {
                   })}
                   {!apps.length && <p>{NO_APPS}</p>}
                 </div>
-                {!view.canLogin && !view.admin && <p>To start and stop apps {windows.length > 0 && `and open ${new Intl.ListFormat('en-GB').format(windows.map((win) => ({ files: 'your files', notes: 'your notes', code: 'your code', terminal: 'the terminal' })[win]))} `}from here, set a password on the computer: <code>homeport password</code></p>}
+                {!view.canLogin && !view.admin && <p>To start and stop apps {windows.length > 0 && `and open ${new Intl.ListFormat('en-GB').format(windows.map((win) => ({ files: 'your files', notes: 'your notes', code: 'your code', terminal: 'the terminal', computer: 'the window about this computer' })[win]))} `}from here, set a password on the computer: <code>homeport password</code></p>}
                 <footer>
                   <button type="button" className="quiet" onClick={() => show('settings')}>Settings</button>
                   {view.admin ? <button type="button" className="quiet" onClick={() => void send('/api/logout').then(refresh, refresh)}>Sign out</button> : view.canLogin && <button type="button" className="main" onClick={() => setSignIn({ about: 'To start and stop apps on this computer.' })}>Sign in</button>}
