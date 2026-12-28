@@ -4,6 +4,7 @@ import { EditorView } from '@codemirror/view';
 import { flushSync } from 'react-dom';
 import { type Hit, type Link, type Shelf, baseOf, finder, folderOf, follow, isInside, isNote, titleOf, wayFrom } from '../shared/notes.ts';
 import { showsAs } from '../shared/files.ts';
+import { followWidget, putWidget, takeWidget, useArrangement } from './arrangement.ts';
 import { Draw, type Drawn } from './drawings.tsx';
 import { Editor, write } from './editor.ts';
 import { Keeper, type State, sendDrafts } from './keeper.ts';
@@ -31,6 +32,7 @@ const isTouch = matchMedia('(pointer: coarse)');
 type Asked = { what: 'menu'; path: string; folder: boolean; x: number; y: number } | { what: 'more'; x: number; y: number } | { what: 'name'; path: string } | { what: 'folder'; into: string } | { what: 'move'; path: string } | { what: 'trash'; path: string } | { what: 'help' };
 
 export function Notes({ open, wanted, onClose, onSignedOut }: { open: boolean; /** A note to open, chosen in another window. */ wanted: RefObject<string | null>; onClose: () => void; onSignedOut: () => void }) {
+  const widgets = useArrangement();
   const frame = useRef<HTMLElement>(null);
   const { phone, full, setFull, drag, bar } = useWindow(frame, open);
   const [at, setAt] = useState<{ shelf: string; note: string | undefined; deep: number }>({ shelf: '', note: undefined, deep: 1 });
@@ -144,6 +146,7 @@ export function Notes({ open, wanted, onClose, onSignedOut }: { open: boolean; /
     const other = (f: string) => (isInside(f, path) ? to + f.slice(path.length) : f);
     if (now && shown && isInside(shown, path)) await now.keeper.during(async () => { to = await act(); return other(shown); }); else to = await act();
     if (to !== path) {
+      followWidget(path, to);
       moved.current.push([path, to]);
       if (session.current.path) session.current.path = other(session.current.path);
       setAt((old) => ({ ...old, shelf: other(old.shelf), note: old.note && other(old.note) }));
@@ -263,6 +266,7 @@ export function Notes({ open, wanted, onClose, onSignedOut }: { open: boolean; /
           {asked.what === 'menu' && <>
             {asked.folder && !(phone && asked.path === at.shelf) && <button type="button" onClick={() => { setAsked(null); void make(asked.path); }}><Draw it="more" />New note in here</button>}
             {asked.folder && !(phone && asked.path === at.shelf) && <button type="button" onClick={() => setAsked({ what: 'folder', into: asked.path })}><Draw it="fold" />New folder in here</button>}
+            {!asked.folder && (widgets.includes(`note:${asked.path}`) ? <button type="button" onClick={() => { setAsked(null); takeWidget(`note:${asked.path}`); }}><Draw it="desktop" />Take off the desktop</button> : <button type="button" onClick={() => { setAsked(null); putWidget(`note:${asked.path}`); setNote({ text: `“${titleOf(asked.path)}” is on the desktop now.`, bad: false }); }}><Draw it="desktop" />Put on the desktop</button>)}
             <button type="button" onClick={() => setAsked({ what: 'name', path: asked.path })}><Draw it="pen" />Rename</button>
             <button type="button" onClick={() => setAsked({ what: 'move', path: asked.path })}><Draw it="move" />Move to…</button>
             <button type="button" className="bad" onClick={() => setAsked({ what: 'trash', path: asked.path })}><Draw it="bin" />Move to Trash</button>

@@ -8,9 +8,9 @@ import { showPicture } from './previews.ts';
 import { LARGEST, readText, saveAsked, saveText, Overtaken, versionOf } from './text.ts';
 
 /** Where the notes are: plain files that every other program can read, too. */
-const ROOT = path.join(home, 'Documents', 'Notes');
+export const NOTES = path.join(home, 'Documents', 'Notes');
 /** Pictures that were put into a note. */
-const PICTURES = path.join(ROOT, 'Pictures');
+const PICTURES = path.join(NOTES, 'Pictures');
 
 // ---------- what there is
 interface Known { size: number; changed: number; begins: string; text: string; folded?: string }
@@ -30,7 +30,7 @@ async function look(): Promise<All> {
   const folders: string[] = []; const files: string[] = [];
   /** Says whether to show the folder: one that only holds other things, such as pictures, is left out. */
   const walk = async (dir: string): Promise<boolean> => {
-    const inside = await readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (dir !== ROOT || error.code === 'ENOENT') return []; throw error; });
+    const inside = await readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (dir !== NOTES || error.code === 'ENOENT') return []; throw error; });
     let [shown, others] = [false, false];
     for (const one of inside) {
       const file = path.join(dir, one.name);
@@ -40,13 +40,13 @@ async function look(): Promise<All> {
     }
     return shown || !others;
   };
-  await walk(ROOT);
+  await walk(NOTES);
   const read = await inTurn(files, lookAt);
   const now = new Map<string, Known>();
   files.forEach((file, i) => { if (read[i]) now.set(file, read[i]); });
   known = now;
   const paths = [...now.keys()];
-  return { root: ROOT, folders, notes: paths.map((p): Note => ({ path: p, changed: Math.round(now.get(p)!.changed), begins: now.get(p)!.begins })), known: now, find: finder(paths) };
+  return { root: NOTES, folders, notes: paths.map((p): Note => ({ path: p, changed: Math.round(now.get(p)!.changed), begins: now.get(p)!.begins })), known: now, find: finder(paths) };
 }
 let looking: Promise<All> | null = null;
 /** Everybody who asks at the same time gets the same answer. */
@@ -94,7 +94,7 @@ async function relink(before: All, was: string, is: string) {
       else if (to !== target) {
         const hash = before.find(link.target.split('#')[0]!, old) === target ? link.target.indexOf('#') : -1;
         const [name, rest] = hash < 0 ? [link.target, ''] : [link.target.slice(0, hash), link.target.slice(hash)];
-        instead = (name.includes('/') ? path.join(path.relative(ROOT, path.dirname(to)), titleOf(to)) : titleOf(to)) + rest;
+        instead = (name.includes('/') ? path.join(path.relative(NOTES, path.dirname(to)), titleOf(to)) : titleOf(to)) + rest;
         if (instead.toLowerCase() === link.target.toLowerCase() && titleOf(to) === titleOf(target)) instead = link.target;
       }
       if (instead !== link.target) { text += note.text.slice(at, link.from) + instead; at = link.to; }
@@ -107,21 +107,21 @@ const visible = (given: unknown) => { const name = nameOf(given); if (name.start
 /** Something among the notes, but not all of them. */
 function among(given: unknown) {
   const file = whole(given);
-  if (file === ROOT || !isIn(file, ROOT)) throw new Refused(403, 'This is not one of the notes.');
+  if (file === NOTES || !isIn(file, NOTES)) throw new Refused(403, 'This is not one of the notes.');
   return file;
 }
 /** The folder to put something into. The first note makes the folder for all of them. */
 async function into(given: unknown) {
   const folder = whole(given);
-  if (!isIn(folder, ROOT)) throw new Refused(403, 'This is not one of the notes.');
-  if (folder === ROOT) await mkdir(ROOT, { recursive: true });
+  if (!isIn(folder, NOTES)) throw new Refused(403, 'This is not one of the notes.');
+  if (folder === NOTES) await mkdir(NOTES, { recursive: true });
   return folder;
 }
 
 /** Everything under /api/notes. Notes in other folders can be opened by those who may see the files. */
 export function notesApi(may: (c: Context) => 'open' | 'locked' | null, files: (c: Context) => 'open' | 'locked' | null) {
   const app = new Hono();
-  const reach = (c: Context, given: unknown) => { const file = whole(given); if (!isIn(file, ROOT) && files(c) !== 'open') throw new Refused(403, 'This is not one of the notes.'); return file; };
+  const reach = (c: Context, given: unknown) => { const file = whole(given); if (!isIn(file, NOTES) && files(c) !== 'open') throw new Refused(403, 'This is not one of the notes.'); return file; };
   const note = (c: Context, given: unknown) => { const file = reach(c, given); if (!isNote(file)) throw new Refused(415, 'This is not a note.'); return file; };
   const fresh = { 'Cache-Control': 'no-store' };
 
@@ -131,7 +131,7 @@ export function notesApi(may: (c: Context) => 'open' | 'locked' | null, files: (
   /** The text is only sent when it is not the one the page already has. */
   app.get('/text', async (c) => {
     const file = note(c, c.req.query('path'));
-    const [{ text, version }, shelf] = [await readText(file), isIn(file, ROOT) ? await all() : null];
+    const [{ text, version }, shelf] = [await readText(file), isIn(file, NOTES) ? await all() : null];
     return c.json({ version, ...(version !== c.req.query('have') && { text }), from: shelf ? linksTo(shelf, file) : [] } satisfies Opened, 200, fresh);
   });
   app.post('/text', (c) => saveAsked(c, (given) => note(c, given)));
@@ -140,7 +140,7 @@ export function notesApi(may: (c: Context) => 'open' | 'locked' | null, files: (
   /** For a note among the others, all pictures are in one folder. Elsewhere a picture goes beside the text. */
   app.post('/picture', async (c) => {
     const file = note(c, c.req.query('for')); const name = visible(c.req.query('name'));
-    const folder = isIn(file, ROOT) ? PICTURES : path.dirname(file);
+    const folder = isIn(file, NOTES) ? PICTURES : path.dirname(file);
     if (folder === PICTURES) await mkdir(PICTURES, { recursive: true });
     return c.json({ path: path.join(folder, await upload(c, folder, name)) });
   });

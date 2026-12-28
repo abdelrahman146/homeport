@@ -30,6 +30,7 @@ your phone → Tailscale (https) → nginx ─┬─ /              the dashboar
 - **Code, if you want it.** Read projects, make small fixes, run them and their tests, from the sofa as well. Everything runs on your Mac.
 - **A terminal, if you want one.** The command line of your Mac in a window or on your phone, with shells that go on when you close it.
 - **How your Mac is doing, if you want it.** One sentence says whether everything is fine. Behind it are memory, storage, battery and what uses them, and you can quit a program from the train.
+- **Widgets on the desktop.** A to-do list you can tick off, the newest downloads, how your Mac is doing, and whatever your own apps want to show.
 - **Works on a phone.** Add it to the home screen, and it opens like an app.
 - **Yours to name.** Your own name, your own logo.
 - **No cloud, no account, no tracking.** Homeport listens only on your computer.
@@ -77,6 +78,7 @@ apps:
     icon: icons/recipes.svg       # a file in ~/homeport
     port: 5000                    # where it listens on 127.0.0.1
     health: /                     # answers when the app is up
+    widget: /widget               # optional, what it shows on the desktop, see below
     start: recipes start          # optional
     stop: recipes stop            # optional; without it, what "start" began is ended
 ```
@@ -93,6 +95,65 @@ An app lives under a path, so it must not assume that it owns the whole address:
 
 - **Links.** `/style.css` belongs to the dashboard. Homeport takes `/apps/recipes` off before it passes a request on, and names it in the header `X-Forwarded-Prefix`. The easiest way is to write it into a `<base href="/apps/notes/">` tag and keep every link relative.
 - **Storage.** All apps share one address, and with it the browser's `localStorage`, caches and cookies. Put the name of the app into the names you use there.
+
+### What an app can show on the desktop
+
+With `widget:`, an app can bring a [widget](#widgets) of its own. It only has to answer with a little JSON at that path. Homeport draws it, so it always fits the desktop. Everything in it is optional:
+
+```json
+{
+  "value": 12,
+  "label": "orders today",
+  "bars": [{ "name": "M", "value": 7 }, { "name": "T", "value": 12 }],
+  "lines": [{ "text": "Lentil soup", "detail": "Tonight" }]
+}
+```
+
+`value` and `label` are the large number and what it counts. `bars` stand beside it, up to 14, with the last one in colour. `lines` are a list, up to 8, and make the widget twice as high. Homeport asks every few seconds while somebody looks at the desktop, and waits up to 2.5 seconds, so the answer should come from memory. It asks directly at `127.0.0.1`, without the sign-in of the person who looks.
+
+### How an app can tell you something
+
+Send a little JSON from the app to Homeport, on the same computer. Apps that Homeport starts find the address in `HOMEPORT_TELL`:
+
+```js
+await fetch(process.env.HOMEPORT_TELL, {
+  method: 'POST',
+  body: JSON.stringify({ app: 'recipes', title: 'A new recipe', text: 'Lentil soup', to: '/recipes/lentil-soup' }),
+});
+```
+
+`app` is its name in the config, and `to` the page of the app that opens with a tap. Up to 20 an hour are passed on. For an app that you start yourself, the address is `http://127.0.0.1:8081/api/tell`, with the port after the one of Homeport. In a script, `homeport tell --app recipes "Lentil soup"` does the same.
+
+## Widgets
+
+Signed in as the admin, you can keep a few things in sight on the desktop. Choose them in the settings.
+
+- **Computer** says whether everything is fine, with battery and memory.
+- **A note** shows its first lines. Things to do can be ticked off right there.
+- **A folder** shows what came last, with small pictures.
+- **Your own apps** can bring one.
+
+"Put on the desktop" is also in the menus of notes and folders. Hold a widget to move it, and let it go over the dock to take it away. Every device has its own widgets. Those that do not fit on a small screen are left out there.
+
+## Notifications
+
+Signed in as the admin, you are told when something happens. A notice drops out of the control centre, at the top right, and leaves again by itself. The control centre keeps the last ones, and there you also choose who may tell you.
+
+- **Computer** tells you when the battery, the memory or the storage runs out. It needs `computer: true`.
+- **Your apps**, when one that Homeport started stops by itself.
+- **Each app** can [say something of its own](#how-an-app-can-tell-you-something).
+- **Commands**, for the end of something long:
+
+```sh
+npm run render && homeport tell "The film is ready"
+```
+
+**On your phone too.** Open the control centre on the device and turn on "Also on this device". They then arrive while Homeport is closed, and none are sent at night.
+
+- It needs the `https` address, which `homeport connect` gives you.
+- On an iPhone or iPad, add the dashboard to the home screen first, and open it from there.
+- They travel through the service of the browser's maker, such as Apple or Google. They are encrypted, so it can pass them on but not read them.
+- A computer that sleeps cannot tell you anything.
 
 ## Files
 
@@ -213,6 +274,7 @@ The settings hold the background and its light, the theme, an accent colour, eig
 | `homeport connect` | Sends your Tailscale address to Homeport. Asks before it replaces something. |
 | `homeport password` | Sets the admin, who may start and stop apps and open the files, the notes, the code, the terminal and the computer |
 | `homeport app list`, `app start <app>`, `app stop <app>` | Controls your apps, without signing in |
+| `homeport tell <text>` | Shows a message on the dashboard and your devices. `--title` and `--app` are optional. |
 | `homeport logs`, `doctor` | Shows today's log, checks that everything is there |
 | `homeport uninstall` | Removes Homeport and keeps your config |
 

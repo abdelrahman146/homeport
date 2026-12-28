@@ -3,22 +3,23 @@ import { COMMON, WALLPAPERS, type WallpaperId } from './wallpapers.ts';
 
 /** A pane of glass: its place in CSS pixels, how round its corners are, and how much of its own colour covers what is behind. */
 export interface Pane { x: number; y: number; w: number; h: number; round: number; tint: number }
-export const PANES = 5;
+/** The panels of the desktop, and as many widgets as fit on a large screen. */
+export const PANES = 20;
 /** How dark the background gets behind all apps. */
 export const DIMMED = 0.36;
 
 /** The background, and glass in front of it that bends and tints it. Panes that come close flow into one another. */
 const GLASS = /* glsl */ `
-uniform vec4 P[${PANES}]; uniform vec2 Q[${PANES}]; uniform float L, DARK, DIM, FADE; uniform vec3 EDGE;
+uniform vec4 P[${PANES}]; uniform vec2 Q[${PANES}]; uniform int N; uniform float L, DARK, DIM, FADE; uniform vec3 EDGE;
 vec3 wall(vec2 p,float soft){vec3 c=scene(vec2((p.x-R.x*.5)/R.y,p.y/R.y),soft);c=max(mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.2),0.);return FADE>0.?mix(EDGE,c,smoothstep(0.,FADE,p.y)):c;}
-float box(vec2 p,int i){vec4 r;float q;for(int k=0;k<${PANES};k++)if(k==i){r=P[k];q=min(Q[k].x,min(r.z,r.w));}vec2 a=abs(p-r.xy)-r.zw+q,m=max(a,0.);return pow(pow(m.x,2.5)+pow(m.y,2.5),.4)+min(max(a.x,a.y),0.)-q;}
+float box(vec2 p,vec4 r,float round){float q=min(round,min(r.z,r.w));vec2 a=abs(p-r.xy)-r.zw+q,m=max(a,0.);return pow(pow(m.x,2.5)+pow(m.y,2.5),.4)+min(max(a.x,a.y),0.)-q;}
 float smin(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
-float field(vec2 p){float d=1e4;for(int i=0;i<${PANES};i++)if(P[i].z>1.)d=smin(d,box(p,i),16.);return d;}
+float field(vec2 p){float d=1e4;for(int i=0;i<${PANES};i++){if(i>=N)break;d=smin(d,box(p,P[i],Q[i].x),16.);}return d;}
 void main(){
   vec2 p=vec2(gl_FragCoord.x,R.y*D-gl_FragCoord.y)/D;float d=field(p);vec3 c;
   if(d<0.){
     vec2 n=normalize(vec2(field(p+vec2(1.,0.))-field(p-vec2(1.,0.)),field(p+vec2(0.,1.))-field(p-vec2(0.,1.)))+1e-5);
-    float w=0.,tint=0.;for(int i=0;i<${PANES};i++)if(P[i].z>1.){float g=exp(-max(box(p,i),0.)/6.);w+=g;tint+=g*Q[i].y;}tint/=max(w,.001);
+    float w=0.,tint=0.;for(int i=0;i<${PANES};i++){if(i>=N)break;float g=exp(-max(box(p,P[i],Q[i].x),0.)/6.);w+=g;tint+=g*Q[i].y;}tint/=max(w,.001);
     float t=clamp(-d/24.,0.,1.),lens=(1.-t)*(1.-t),sf=.014+.05*tint*t+SOFT;vec2 o=n*lens*46.;
     if(lens>.12)c=vec3(wall(p+o*1.16,sf).r,wall(p+o,sf).g,wall(p+o*.84,sf).b);else c=wall(p+o,sf);
     c*=1.-DIM;c=mix(c,mix(vec3(1.,.985,.97),vec3(.10,.065,.15),DARK),tint)+.05*(1.-DARK*.5);
@@ -88,12 +89,9 @@ export class Glass {
     two('R', f.width, h / sharpness); two('CAM', f.camera.x, f.camera.y);
     two('SUN', (f.light.sun.x / 100) * f.width, (f.light.sun.y / 100) * f.height); two('MOON', (f.light.moon.x / 100) * f.width, (f.light.moon.y / 100) * f.height);
     one('D', sharpness); one('T', (f.time % 5000) + 40); one('SOFT', 0.05 * f.calm); one('DIM', DIMMED * f.calm); one('STARS', f.light.stars); one('NIGHT', f.light.night); one('DARK', f.dark); one('L', -2.1 + f.camera.x * 0.7);
-    for (let i = 0; i < PANES; i++) {
-      const a = f.panes[i];
-      const there = a && a.w > 2 && a.h > 2;
-      gl.uniform4f(p.at(`P[${i}]`), there ? a.x + a.w / 2 : 0, there ? a.y + a.h / 2 : 0, there ? a.w / 2 : 0, there ? a.h / 2 : 0);
-      two(`Q[${i}]`, there ? a.round : 0, there ? a.tint : 0);
-    }
+    const there = f.panes.filter((a) => a.w > 2 && a.h > 2).slice(0, PANES);
+    gl.uniform1i(p.at('N'), there.length);
+    there.forEach((a, i) => { gl.uniform4f(p.at(`P[${i}]`), a.x + a.w / 2, a.y + a.h / 2, a.w / 2, a.h / 2); two(`Q[${i}]`, a.round, a.tint); });
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   /** Gives the graphics card back what this one used. */

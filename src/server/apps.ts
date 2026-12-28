@@ -23,7 +23,10 @@ export async function isUp(app: AppConfig) {
  * Apps get the plain surroundings of a login, whoever starts them: the dashboard and the command line give the same result,
  * and nothing of the program Homeport was called from leaks in.
  */
-const surroundings = () => Object.fromEntries(['HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'SSH_AUTH_SOCK'].flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : [])));
+const surroundings = () => Object.fromEntries(['HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'SSH_AUTH_SOCK'].flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : [])).concat(tellAt ? [['HOMEPORT_TELL', tellAt]] : []));
+/** Where an app can say something that is shown to the admin. */
+let tellAt = '';
+export const tellThrough = (address: string) => { tellAt = address; };
 
 /** When a process began. Together with its number it names one process for good; numbers alone are used again. */
 const beganAt = (pid: number) => spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).stdout?.trim() ?? '';
@@ -34,6 +37,9 @@ export function begun(id: string): number | null {
     return at && beganAt(pid) === at ? pid : null;
   } catch { return null; }
 }
+
+/** Whether Homeport started it, and nobody stopped it from here since then. */
+export const ranFromHere = (id: string) => !doing.has(id) && fs.existsSync(begunFile(id));
 
 function run(id: string, command: string, fresh: boolean) {
   const out = fs.openSync(outputOf(id), fresh ? 'w' : 'a', 0o600);

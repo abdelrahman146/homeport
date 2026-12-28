@@ -9,7 +9,13 @@ import './styles.css';
 import { type FormEvent, type MouseEvent, type ReactNode, StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AppState, AppView, View } from '../shared/types.ts';
+import { partsOf } from '../shared/widgets.ts';
+import { showsAs } from '../shared/files.ts';
 import { SettingsPanel, Switch } from './Settings.tsx';
+import { Happened, Notice, deviceName, leaveDevice, useNews } from './News.tsx';
+import type { Told } from '../shared/news.ts';
+import { Widgets } from './Widgets.tsx';
+import { arrange, arrangement, putWidget, takeWidget, useArrangement } from './arrangement.ts';
 import { Desktop, type Model, type Open, type Win, dockRoom, isWindow } from './desktop.ts';
 import { ACCENTS, FONTS, hourCycleOf, settings, useSettings } from './settings.ts';
 import { fills } from './window.ts';
@@ -25,7 +31,7 @@ function useView() {
   const [lost, setLost] = useState(false);
   const refresh = useCallback(async () => {
     try {
-      const answer = await fetch('/api/view');
+      const answer = await fetch('/api/view', { headers: { 'X-Device': deviceName() ?? '' } });
       if (!answer.ok) throw new Error();
       setView((await answer.json()) as View);
       setLost(false);
@@ -193,6 +199,7 @@ function App() {
   const [Computer, setComputer] = useState<typeof import('./Computer.tsx').Computer | null>(null);
   const noteToOpen = useRef<string | null>(null);
   const codeToOpen = useRef<{ path: string; folder: boolean } | null>(null);
+  const folderToOpen = useRef<{ folder: string; file?: string } | null>(null);
   const shellFolder = useRef<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -264,10 +271,40 @@ function App() {
     else { const app = apps.find((a) => a.id === id); if (app) launch(app); }
   };
 
+  // ---------- widgets
+  const chosenWidgets = useArrangement();
+  const boss = Boolean(view?.admin) && !away;
+  const widgets = boss ? chosenWidgets.filter((id) => {
+    const { kind, of } = partsOf(id)!;
+    return kind === 'app' ? apps.some((a) => a.id === of && a.widget) : { computer, note: notes, folder: files }[kind] === 'open';
+  }) : [];
+  const openWidget = (id: string, file?: { name: string; folder: boolean }) => {
+    const { kind, of } = partsOf(id)!;
+    if (kind === 'computer') show('computer');
+    else if (kind === 'note') { noteToOpen.current = of; show('notes'); }
+    else if (kind === 'folder') { folderToOpen.current = file?.folder ? { folder: `${of.replace(/\/$/, '')}/${file.name}` } : { folder: of, ...(file && showsAs(file.name) && { file: file.name }) }; show('files'); }
+    else { const app = apps.find((a) => a.id === of); if (app) launch(app); }
+  };
+
+  // ---------- notifications
+  const { news, setNews, load: loadNews, now: told, next: nextNotice } = useNews(view?.news ?? 0, boss);
+  useEffect(() => { if (open === 'control' && boss) void loadNews(); }, [open, boss, loadNews, view?.news]);
+  const telling = told !== null && open !== 'control';
+  useEffect(() => { if (told && open === 'control') nextNotice(); }, [told, open, nextNotice]); // it is in the list there
+  const pictureOf = (t: Pick<Told, 'by' | 'app'>) => { const app = apps.find((a) => a.id === t.app); return app ? <Icon app={app} /> : t.by === 'computer' ? <Pulse /> : t.by === 'command' ? <Prompt /> : <Gear />; };
+  const openTold = (t: Told) => {
+    const app = apps.find((a) => a.id === t.app);
+    if (t.to === '/#computer' && computer === 'open') show('computer');
+    else if (app && t.by === 'apps') show('control');
+    else if (app && t.to === `/apps/${app.id}/`) launch(app);
+    else if (app) location.assign(t.to);
+    else show('control');
+  };
+
   const latest = useRef({ choose, show });
   latest.current = { choose, show };
   const starting = apps.filter((a) => a.state === 'starting').map((a) => a.id);
-  const model: Model = { open, menuOf, settings: chosen, starting: new Set(starting), away: Boolean(away && view), leaving };
+  const model: Model = { open, menuOf, settings: chosen, starting: new Set(starting), away: Boolean(away && view), leaving, telling };
   useLayoutEffect(() => {
     const css = document.documentElement.style;
     const font = FONTS.find((f) => f.id === chosen.font)!;
@@ -279,7 +316,7 @@ function App() {
   }, [chosen]);
   useLayoutEffect(() => {
     if (desktop.current) desktop.current.sync(model);
-    else desktop.current = new Desktop(root.current!, canvas.current!, model, { open: (what, of) => latest.current.show(what, of), choose: (id) => latest.current.choose(id) });
+    else desktop.current = new Desktop(root.current!, canvas.current!, model, { open: (what, of) => latest.current.show(what, of), choose: (id) => latest.current.choose(id), arrange: (ids) => { const shown = [...document.querySelectorAll<HTMLElement>('[data-widget]')].map((el) => el.dataset.widget!); arrange([...ids, ...arrangement().filter((id) => !shown.includes(id))]); } });
   });
   useEffect(() => () => { desktop.current?.end(); desktop.current = null; }, []);
 
@@ -301,7 +338,7 @@ function App() {
     </>
   );
   return (
-    <div ref={root} className="desk">
+    <div ref={root} className="desk" data-widgets={widgets.length ? '' : undefined}>
       <canvas ref={canvas} aria-hidden="true" />
       <div data-part="safe" className="safe" />
       {view && (
@@ -313,13 +350,14 @@ function App() {
           {away ? <AwayCard app={awayApp} view={view} onStart={() => void (awayApp && start(awayApp, false))} onSignIn={() => setSignIn({ about: 'To start and stop apps on this computer.' })} /> : (
             <>
               <Clock />
+              {widgets.length > 0 && <Widgets ids={widgets} apps={apps} on={!isWindow(open) && open !== 'apps'} onShape={() => desktop.current?.collect()} onOpen={openWidget} onSignedOut={signedOut} />}
               <nav data-part="apps" data-panel className="apps" aria-label="All apps" inert={open !== 'apps'}>
                 {apps.map((a) => <a key={a.id} data-tile {...link(a)}><Icon app={a} /><b dir="auto">{a.name}</b><small>{a.state === 'running' ? '\u00a0' : STATES[a.state]}</small></a>)}
                 {windows.map((win) => { const { name: title, icon: Sign } = WINDOWS[win]; return <button key={win} type="button" data-tile onClick={() => choose(`@${win}`)}><Sign /><b>{title}</b><small>{'\u00a0'}</small></button>; })}
                 <button type="button" data-tile onClick={() => show('settings')}><Gear /><b>Settings</b><small>{'\u00a0'}</small></button>
               </nav>
               {Terminal && terminal === 'open' && <Terminal open={open === 'terminal'} accent={ACCENTS.find((a) => a.id === chosen.accent)!.color} folder={shellFolder} onClose={() => show(null)} />}
-              {Files && files === 'open' && <Files open={open === 'files'} terminal={terminal === 'open'} onTerminal={(folder) => { shellFolder.current = folder; show('terminal'); }} onNote={notes === 'open' ? (path) => { noteToOpen.current = path; show('notes'); } : null} onCode={code === 'open' ? (path, folder) => { codeToOpen.current = { path, folder }; show('code'); } : null} onClose={() => show(null)} onSignedOut={signedOut} />}
+              {Files && files === 'open' && <Files open={open === 'files'} wanted={folderToOpen} terminal={terminal === 'open'} onTerminal={(folder) => { shellFolder.current = folder; show('terminal'); }} onNote={notes === 'open' ? (path) => { noteToOpen.current = path; show('notes'); } : null} onCode={code === 'open' ? (path, folder) => { codeToOpen.current = { path, folder }; show('code'); } : null} onClose={() => show(null)} onSignedOut={signedOut} />}
               {Notes && notes === 'open' && <Notes open={open === 'notes'} wanted={noteToOpen} onClose={() => show(null)} onSignedOut={signedOut} />}
               {Code && code === 'open' && <Code open={open === 'code'} wanted={codeToOpen} terminal={terminal === 'open'} accent={ACCENTS.find((a) => a.id === chosen.accent)!.color} onTerminal={(folder) => { shellFolder.current = folder; show('terminal'); }} onClose={() => show(null)} onSignedOut={signedOut} />}
               {Computer && computer === 'open' && <Computer open={open === 'computer'} apps={apps} onTerminal={terminal === 'open' ? () => show('terminal') : null} onChanged={signedOut} onClose={() => show(null)} onSignedOut={signedOut} />}
@@ -335,6 +373,7 @@ function App() {
                   <button type="button" role="menuitem" onClick={() => { show(null); launch(chosenApp); }}>{chosenApp.state === 'stopped' && chosenApp.canStart ? 'Start and open' : 'Open'}</button>
                   {chosenApp.state === 'stopped' && chosenApp.canStart && <button type="button" role="menuitem" onClick={() => { show(null); void start(chosenApp, false); }}>Start</button>}
                   {chosenApp.state === 'running' && chosenApp.canStop && <button type="button" role="menuitem" onClick={() => { show(null); void control(chosenApp.id, 'stop'); }}>Stop</button>}
+                  {chosenApp.widget && (chosenWidgets.includes(`app:${chosenApp.id}`) ? <button type="button" role="menuitem" onClick={() => { show(null); takeWidget(`app:${chosenApp.id}`); }}>Take its widget away</button> : <button type="button" role="menuitem" onClick={() => { show(null); putWidget(`app:${chosenApp.id}`); }}>Put its widget here</button>)}
                   {!view.admin && view.canLogin && <button type="button" role="menuitem" onClick={() => { show(null); setSignIn({ about: 'To start and stop apps on this computer.' }); }}>Sign in…</button>}
                 </>}
               </div>
@@ -346,14 +385,16 @@ function App() {
                     return <div key={a.id} className="row" data-app={a.id}><Icon app={a} /><span className="words"><b dir="auto">{a.name}</b><small>{STATES[a.state]}</small></span>{view.admin && <Switch on={up} label={a.name} busy={a.state === 'starting' || a.state === 'stopping'} disabled={up ? !a.canStop : !a.canStart} onChange={() => void (a.state === 'running' ? control(a.id, 'stop') : start(a, false))} />}{a.error && <Failure>{a.error}</Failure>}</div>;
                   })}
                   {!apps.length && <p>{NO_APPS}</p>}
+                  {boss && news && <Happened news={news} apps={apps} picture={pictureOf} onNews={setNews} onOpen={openTold} />}
                 </div>
                 {!view.canLogin && !view.admin && <p>To start and stop apps {windows.length > 0 && `and open ${new Intl.ListFormat('en-GB').format(windows.map((win) => ({ files: 'your files', notes: 'your notes', code: 'your code', terminal: 'the terminal', computer: 'the window about this computer' })[win]))} `}from here, set a password on the computer: <code>homeport password</code></p>}
                 <footer>
                   <button type="button" className="quiet" onClick={() => show('settings')}>Settings</button>
-                  {view.admin ? <button type="button" className="quiet" onClick={() => void send('/api/logout').then(refresh, refresh)}>Sign out</button> : view.canLogin && <button type="button" className="main" onClick={() => setSignIn({ about: 'To start and stop apps on this computer.' })}>Sign in</button>}
+                  {view.admin ? <button type="button" className="quiet" onClick={() => void leaveDevice().then(() => send('/api/logout')).then(refresh, refresh)}>Sign out</button> : view.canLogin && <button type="button" className="main" onClick={() => setSignIn({ about: 'To start and stop apps on this computer.' })}>Sign in</button>}
                 </footer>
               </section>
-              <SettingsPanel open={open === 'settings'} terminal={terminal === 'open'} onClose={() => show(null)} />
+              {boss && <Notice now={telling ? told : null} over={isWindow(open)} picture={pictureOf} onOpen={openTold} onOver={nextNotice} />}
+              <SettingsPanel open={open === 'settings'} terminal={terminal === 'open'} widgets={boss ? { computer: computer === 'open', notes: notes === 'open', files: files === 'open', apps } : null} onClose={() => show(null)} />
             </>
           )}
         </>

@@ -33,6 +33,12 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | Computer: programs, whose a process is, ports, quitting | `src/server/programs.ts` |
 | Computer: the past, the sentence, staying awake, its API | `src/server/computer.ts` |
 | Computer: its window | `src/web/Computer.tsx` |
+| Widgets: what each of them shows, and asking the apps | `src/server/widgets.ts`, `src/shared/widgets.ts` |
+| Widgets: drawing them, choosing them, and which are there | `src/web/Widgets.tsx`, `src/web/Choices.tsx`, `src/web/arrangement.ts` |
+| Widgets: which place each of them gets | `src/web/grid.ts` |
+| Notifications: what is told, to whom, and when | `src/server/news.ts`, `src/shared/news.ts` |
+| Notifications: sealing them for a closed browser | `src/server/push.ts`, `src/web/public/sw.js` |
+| Notifications: the notice, the list, who may tell | `src/web/News.tsx` |
 | What windows share: place, size, moving them | `src/web/window.ts` |
 | Dashboard and its API | `src/server/app.ts`, `src/web` |
 | Icons and the picture for links, drawn from the logo | `src/server/logo.ts`, `src/server/draw.ts`, `assets` |
@@ -132,9 +138,30 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 * Staying awake is `caffeinate -s`, which only counts while there is power, and ends with Homeport.
 * Tests only look at the real computer. They never send a request to quit an app that exists, and only end a server they started.
 
+## Widgets
+
+* A widget is named by what it shows: `computer`, `note:<path>`, `folder:<path>` or `app:<id>`. Each browser keeps the names and their order. The places follow from the order and the size of the screen, so there is nothing else to keep.
+* The page asks for all of them in one request, `/api/widgets/look`, every four seconds while the desktop can be seen. One that has not answered after three seconds does not keep the others waiting. Answers are kept for a moment, so several pages cost no more than one.
+* A widget shows no more than its window does: without `notes: true` there are no notes, and without `files: true` only those in `Documents/Notes`.
+* Homeport itself asks an app, at the port and path in the config, and passes on only the fields it knows, as text. So an app cannot put code or its own look on the desktop.
+* Ticking something off changes that one line. It is found by its words when others stand above it now, and saved the way the notes are, so nothing that was written meanwhile is lost.
+* `Desktop` moves them: React says which are there, and `grid.ts` where they belong. They are panels of the same glass as the dock, so they melt together when they come close. Whatever opens over them makes them step back.
+* A new kind needs an entry in `src/shared/widgets.ts`, an answer in `src/server/widgets.ts`, and how it looks in `src/web/Widgets.tsx`.
+
+## Notifications
+
+* Everything goes through `tell` in `news.ts`. It looks at the rules, keeps the last 40 in `news.json`, and sends them on. The open dashboard hears of them because `/api/view` names the number of the newest one, and then asks for the list.
+* Homeport looks at the apps every 20 seconds, and at the computer every minute. `Worry` and `Absent` decide what is worth a message: once, not again while it lasts, and not for what is over in a moment.
+* `POST /api/tell` is for programs on this computer. It is only answered on the port of the dashboard itself, never through nginx, and never for a website, whose browser always names an `Origin`.
+* A closed browser is reached with Web Push. `push.ts` seals each message for one browser (RFC 8291) and signs who sends it (RFC 8292), with keys made on this computer. It only sends to the services of the known browsers, so a made-up address cannot send Homeport anywhere else.
+* The messages have the form of Declarative Web Push. Safari shows them by itself, and other browsers through the service worker.
+* A device that has the dashboard open gets nothing on top. A device is forgotten when its browser says so, when somebody signs out on it, and with a new admin password.
+* `Desktop` draws the notice: a drop falls out of the button and grows as wide as its words. Over a window, where that glass cannot be seen, it has the glass of the browser.
+* Tests never talk to a real service.
+
 ## Room for more
 
-Several computers, public sharing, widgets and notifications are planned, and none of them is built. What they can rest on: `/api/view` describes everything the dashboard shows, Tailscale is one file with "send the address here" and "take it back", and the system-specific part is one file as well.
+Several computers and public sharing are planned, and neither of them is built. What they can rest on: `/api/view` describes everything the dashboard shows, Tailscale is one file with "send the address here" and "take it back", and the system-specific part is one file as well.
 
 ## The logo
 

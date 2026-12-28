@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from 'react';
+import { type Offers, WidgetChoices } from './Choices.tsx';
 import { Glass } from './glass.ts';
 import { lightAt } from './scene.ts';
 import { ACCENTS, FONTS, HOURS, type Settings as Choices, change, reset, useSettings } from './settings.ts';
@@ -45,7 +46,7 @@ function useThumbnails(light: string, visible: boolean) {
   return box;
 }
 
-export function SettingsPanel({ open, terminal, onClose }: { open: boolean; terminal: boolean; onClose: () => void }) {
+export function SettingsPanel({ open, terminal, widgets, onClose }: { open: boolean; terminal: boolean; /** Null for anybody who may not have any. */ widgets: Offers | null; onClose: () => void }) {
   const s = useSettings();
   const pictures = useThumbnails(s.light, open);
   const canTilt = matchMedia('(hover: none)').matches && 'DeviceOrientationEvent' in window && 'requestPermission' in window.DeviceOrientationEvent;
@@ -58,6 +59,7 @@ export function SettingsPanel({ open, terminal, onClose }: { open: boolean; term
           <Row name="Light" about={s.light === 'auto' ? 'Goes from sunrise to night with your day.' : 'Always stays like this.'}>{null}</Row>
           <Pick of="light" label="Light" className="chips" value={s.light} options={[{ id: 'auto', look: 'Follows the day' }, { id: 'sunrise', look: 'Sunrise' }, { id: 'day', look: 'Day' }, { id: 'sunset', look: 'Sunset' }, { id: 'night', look: 'Night' }]} />
         </Group>
+        {widgets && <Group title="Widgets"><WidgetChoices offers={widgets} /></Group>}
         <Group title="Theme">
           <Pick of="theme" label="Theme" value={s.theme} options={[{ id: 'auto', look: 'Automatic' }, { id: 'light', look: 'Light' }, { id: 'dark', look: 'Dark' }]} />
           <Row name="Accent"><Pick of="accent" label="Accent" className="colors" value={s.accent} options={ACCENTS.map((a) => ({ id: a.id, name: a.name, look: <i style={{ background: a.color }} /> }))} /></Row>

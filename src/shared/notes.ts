@@ -70,8 +70,11 @@ export type Find = ReturnType<typeof finder>;
 // ---------- words
 /** Without the signs of Markdown. */
 export const bare = (line: string) => line.replace(/^\s*(?:(?:#{1,6}|>|[-*+]|\d+[.)])\s+)*(?:\[[ xX]\]\s+)?/, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[\[(?:[^[\]|]*\|)?([^[\]]+)\]\]/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*~`]+(?=\S)|(?<=\S)[*~`]+|(?<![\p{L}\p{N}])_+(?=\S)|(?<=\S)_+(?![\p{L}\p{N}])/gu, '').trim();
+/** How many lines at the top are what other programs keep about the note, between two lines of dashes. */
+export const frontOf = (lines: string[]) => (lines[0]?.trimEnd() === '---' ? lines.findIndex((l, i) => i > 0 && l.trimEnd() === '---') + 1 : 0);
 export function beginsWith(text: string, title: string) {
-  for (const line of text.slice(0, 4000).split('\n')) { const words = bare(line); if (/[\p{L}\p{N}]/u.test(words) && plain(words) !== plain(title)) return words.slice(0, 160); }
+  const lines = text.slice(0, 4000).split('\n');
+  for (const line of lines.slice(frontOf(lines))) { const words = bare(line); if (/[\p{L}\p{N}]/u.test(words) && plain(words) !== plain(title)) return words.slice(0, 160); }
   return '';
 }
 const ALIKE: Record<string, string> = { أ: 'ا', إ: 'ا', آ: 'ا', ٱ: 'ا', ى: 'ي', ة: 'ه', ـ: '' };

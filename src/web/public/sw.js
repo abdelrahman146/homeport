@@ -10,3 +10,20 @@ self.addEventListener('fetch', (e) => {
   const away = async () => (await (await caches.open(CACHE)).match('/offline.html')) ?? Response.error();
   e.respondWith(fetch(e.request).then((page) => (page.status === 502 ? away() : page), away));
 });
+
+// Shows what this computer says while Homeport is closed. Safari can show the same message by itself, without this.
+self.addEventListener('push', (e) => {
+  let told = {};
+  try { told = e.data.json().notification; } catch { /* still says that there is something */ }
+  e.waitUntil(self.registration.showNotification(told.title ?? 'Homeport', { body: told.body, tag: told.tag, icon: '/icon-192.png', data: { to: told.navigate } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const to = new URL(e.notification.data?.to ?? '/', self.location.origin);
+  if (to.origin !== self.location.origin) return;
+  e.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: 'window' })).find((c) => new URL(c.url).pathname === '/');
+    if (open) try { await open.focus(); if (to.pathname !== '/' || to.hash) await open.navigate(to.href); return; } catch { /* another window, then */ }
+    await self.clients.openWindow(to.href);
+  })());
+});

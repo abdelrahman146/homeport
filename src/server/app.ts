@@ -10,10 +10,12 @@ import { computerApi } from './computer.ts';
 import type { Config } from './config.ts';
 import { filesApi } from './files.ts';
 import { log } from './log.ts';
+import { hear, newest, newsApi, seenOn } from './news.ts';
 import { PICTURES as LOGO, drawnFor, logoVersion, pictureIn } from './logo.ts';
 import { notesApi } from './notes.ts';
 import { PACKAGE_ROOT } from './paths.ts';
 import { COOKIE, terminalFor } from './terminal.ts';
+import { widgetsApi } from './widgets.ts';
 
 export interface Controls {
   version: string;
@@ -70,16 +72,24 @@ export function createApp(controls: Controls) {
   /** For the commands on this computer, which ask directly and not through nginx. */
   app.get('/api/problem', (c) => (c.req.header('x-forwarded-for') ? c.json({ error: 'Not found.' }, 404) : c.json({ problem: controls.problem() })));
 
+  /** Only for programs on this computer. A website in its browser always says where it comes from, and is refused. */
+  app.post('/api/tell', async (c) => {
+    if (c.req.header('x-forwarded-for') || c.req.header('origin') !== undefined) return c.json({ error: 'Not found.' }, 404);
+    const wrong = hear(((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>, controls.config);
+    return wrong ? c.json({ error: wrong.error }, wrong.status) : c.json({ ok: true });
+  });
+
   app.get('/api/view', async (c) => {
     const config = controls.config();
     const isBoss = admin(c);
+    if (isBoss) seenOn(c.req.header('x-device'));
     return c.json({
-      name: config.name, version: controls.version, admin: isBoss, canLogin: !!config.admin?.password, problem: isBoss ? controls.problem() : null, terminal: terminalFor(config, getCookie(c, COOKIE)), files: files(c), notes: notes(c), code: code(c), computer: computer(c),
+      name: config.name, version: controls.version, admin: isBoss, canLogin: !!config.admin?.password, problem: isBoss ? controls.problem() : null, terminal: terminalFor(config, getCookie(c, COOKIE)), files: files(c), notes: notes(c), code: code(c), computer: computer(c), news: isBoss ? newest() : 0,
       apps: await Promise.all(Object.entries(config.apps).map(async ([id, a]) => {
         const icon = pictureIn(a.icon, PICTURES);
         return {
           id, name: a.name, description: a.description, icon: icon && `/api/icons/${id}?v=${Math.round(fs.statSync(icon).mtimeMs)}`, state: await stateOf(id, a),
-          canStart: isBoss && !!a.start, canStop: isBoss && canStop(id, a), error: isBoss ? errorOf(id) : null,
+          canStart: isBoss && !!a.start, canStop: isBoss && canStop(id, a), widget: isBoss && !!a.widget, error: isBoss ? errorOf(id) : null,
         };
       })),
     } satisfies View, 200, { 'Cache-Control': 'no-store' });
@@ -117,6 +127,8 @@ export function createApp(controls: Controls) {
   app.route('/api/notes', notesApi(notes, files));
   app.route('/api/code', codeApi(code));
   app.route('/api/computer', computerApi(computer, controls.config));
+  app.route('/api/news', newsApi(admin, controls.config));
+  app.route('/api/widgets', widgetsApi((c) => (admin(c) ? 'open' : 'locked'), { computer, notes, files }, controls.config));
   app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 
   for (const file of [...LOGO, 'favicon.ico']) app.get(`/${file}`, async (c) => {

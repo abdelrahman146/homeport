@@ -1,4 +1,6 @@
+import { setWithoutRoom } from './arrangement.ts';
 import { DIMMED, Glass, type Pane } from './glass.ts';
+import { type Grid, gridFor, moved, spots } from './grid.ts';
 import { Spring, clamp, lerp } from './motion.ts';
 import { edgeOf, type Light, lightAt } from './scene.ts';
 import { HOURS, type Settings } from './settings.ts';
@@ -10,8 +12,8 @@ const WINDOWS = ['terminal', 'files', 'notes', 'code', 'computer'] as const;
 export type Win = (typeof WINDOWS)[number];
 export const isWindow = (open: unknown): open is Win => WINDOWS.includes(open as Win);
 export type Open = 'control' | 'apps' | 'settings' | Win | 'menu' | null;
-export interface Model { open: Open; /** Whose menu is open. */ menuOf: string | null; settings: Settings; /** Dock items that hop because their app is starting. */ starting: Set<string>; /** The page of an app that does not answer. */ away: boolean; /** An app is about to fill the screen. */ leaving: boolean }
-export interface Calls { open(what: Open, menuOf?: string): void; choose(id: string): void }
+export interface Model { open: Open; /** Whose menu is open. */ menuOf: string | null; settings: Settings; /** Dock items that hop because their app is starting. */ starting: Set<string>; /** The page of an app that does not answer. */ away: boolean; /** An app is about to fill the screen. */ leaving: boolean; /** Whether a notice hangs from the control centre. */ telling: boolean }
+export interface Calls { open(what: Open, menuOf?: string): void; choose(id: string): void; /** The widgets were put into another order, or one was taken away. */ arrange(ids: string[]): void }
 
 const PHONE = 620;
 /** Wide enough to put the settings beside the clock and the dock. */
@@ -23,6 +25,10 @@ const gapFor = (width: number) => (width < PHONE ? 12 : 10);
 export const dockRoom = (width: number) => Math.max(2, Math.floor((width - 40 - 2 * PAD + gapFor(width)) / (46 + gapFor(width))));
 
 interface Item { id: string; el: HTMLElement; x: number; top: number; swell: Spring; press: Spring; rise: Spring; hopSince: number }
+/** Two panels closer than this would melt into one. */
+const NEAR = 12;
+/** A widget. `el` is gone as soon as it was taken away, while its glass still sinks into the dock. */
+interface Piece { id: string; el: HTMLElement | null; from: string; w: number; h: number; W: number; H: number; x: Spring; y: Spring; s: Spring; /** Whether there is room for it. */ there: boolean; born: number }
 
 /** Moves everything on the desktop: React says what is there, this says where it is right now. Everything made of glass is drawn by `Glass`. */
 export class Desktop {
@@ -35,13 +41,15 @@ export class Desktop {
   private began = performance.now(); private last = this.began; private drawn = 0; private handle = 0; private stale = true;
   private pointer = { x: 0, y: 0 }; private tilt = { x: 0, y: 0 }; private tilting = false;
   private over: number | null = null; private tipOf: Item | null = null; private tipTop = 0; private tipText = ''; private menuItem: Item | null = null;
+  private pieces = new Map<string, Piece>(); private order: string[] | null = null; private grid: Grid | null = null; private gridBase = 0; private group = { width: 0, y: 0 };
+  private held: { piece: Piece; id: number; x: number; y: number; dx: number; dy: number; lifted: boolean; sinks: boolean; finger: boolean; tested: number; hold: ReturnType<typeof setTimeout> | undefined } | null = null;
   private touch: { x: number; y: number; lastY: number; at: number; speed: number; dock: boolean; finger: boolean; moved: boolean; drag: 'apps' | 'control' | 'shut' | 'none' | null; hold: ReturnType<typeof setTimeout> | undefined } | null = null;
   /** Phones and tablets show their clock on one colour, so the sky begins with it there. */
   private finger = matchMedia('(pointer: coarse)');
   private swallow = 0; private stop = new AbortController();
   private s = {
     camX: new Spring(0, 26, 10), camY: new Spring(0, 26, 10), dark: new Spring(0, 40, 13), swell: new Spring(0, 260, 30), tip: new Spring(0, 420, 32), tipX: new Spring(0, 520, 40), tipW: new Spring(80, 520, 40),
-    menu: new Spring(0, 380, 28), control: new Spring(0, 260, 25), apps: new Spring(0, 210, 27), settings: new Spring(0, 200, 25), terminal: new Spring(0, 230, 27), files: new Spring(0, 230, 27), notes: new Spring(0, 230, 27), code: new Spring(0, 230, 27), computer: new Spring(0, 230, 27), leave: new Spring(0, 160, 24), size: new Spring(57, 260, 28),
+    menu: new Spring(0, 380, 28), control: new Spring(0, 260, 25), apps: new Spring(0, 210, 27), settings: new Spring(0, 200, 25), terminal: new Spring(0, 230, 27), files: new Spring(0, 230, 27), notes: new Spring(0, 230, 27), code: new Spring(0, 230, 27), computer: new Spring(0, 230, 27), leave: new Spring(0, 160, 24), drop: new Spring(0, 150, 19), spread: new Spring(0, 190, 17), size: new Spring(57, 260, 28),
   };
 
   constructor(root: HTMLElement, canvas: HTMLCanvasElement, model: Model, calls: Calls) {
@@ -70,6 +78,7 @@ export class Desktop {
       return item;
     });
     if (this.tipOf && !this.items.includes(this.tipOf)) this.tipOf = null;
+    this.collect();
     this.scrollable();
     this.s.control.to = model.open === 'control' ? 1 : 0; this.s.apps.to = model.open === 'apps' ? 1 : 0; this.s.settings.to = model.open === 'settings' || model.away ? 1 : 0; for (const win of WINDOWS) this.s[win].to = model.open === win && this.parts.has(win) ? 1 : 0; this.s.menu.to = model.open === 'menu' ? 1 : 0; this.s.leave.to = model.leaving ? 1 : 0;
     if (model.open === 'menu') { this.menuItem = this.items.find((i) => i.id === model.menuOf) ?? null; this.tipOf = null; this.s.swell.to = 0; }
@@ -87,9 +96,80 @@ export class Desktop {
     // Not innerHeight: Safari on a phone can give another height there than the page has, while its bars come and go.
     this.W = this.root.clientWidth; this.H = this.root.clientHeight; this.stale = true;
     this.scrollable();
+    this.gridBase = 0;
     const probe = getComputedStyle(this.parts.get('safe')!);
     this.safe = { top: parseFloat(probe.paddingTop) || 0, bottom: parseFloat(probe.paddingBottom) || 0 };
+    this.settle(false);
   };
+
+  // ---------- widgets
+  private dockTop = () => this.H - Math.max(this.W < PHONE ? 20 : 12, this.safe.bottom) - 2 * PAD - 5 - this.base;
+  private iconOf(piece: Piece) { const item = this.items.find((i) => i.id === piece.from) ?? this.items.at(-1); return { x: item?.x ?? this.middle(), y: this.dockTop() + PAD + this.base / 2 }; }
+  /** Finds out which widgets are there now, and how large. New ones come out of the dock, and those taken away go back into it. */
+  collect() {
+    const els = new Map([...this.root.querySelectorAll<HTMLElement>('[data-widget]')].map((el) => [el.dataset.widget!, el]));
+    const first = this.pieces.size === 0; let i = 0;
+    for (const [id, el] of els) {
+      const [w, h] = el.dataset.size!.split('x').map(Number) as [number, number]; const from = el.dataset.from!;
+      const known = this.pieces.get(id);
+      if (known?.el) { Object.assign(known, { el, w, h, from }); continue; }
+      const piece: Piece = { id, el, from, w, h, W: 0, H: 0, x: new Spring(0, 210, 23), y: new Spring(0, 210, 23), s: new Spring(0, 260, 22), there: false, born: performance.now() + (first ? 80 * i++ : 0) };
+      if (!first) { const at = this.iconOf(piece); piece.x.jump(at.x); piece.y.jump(at.y); }
+      this.pieces.set(id, piece);
+    }
+    for (const piece of this.pieces.values()) if (!els.has(piece.id) && piece.el) { piece.el = null; if (this.held?.piece === piece) this.held = null; }
+    if (!this.held) this.order = null;
+    this.settle(!first, first);
+  }
+  private sized = () => { const all = [...this.root.querySelectorAll<HTMLElement>('[data-widget]')].flatMap((el) => this.pieces.get(el.dataset.widget!) ?? []); const { order } = this; return order ? order.flatMap((id) => all.find((p) => p.id === id) ?? []) : all; };
+  /** Gives every widget its place between the clock and the dock. */
+  private settle(slowly = true, first = false) {
+    const clock = this.parts.get('clock');
+    if (!clock || !this.pieces.size) return;
+    const phone = this.W < PHONE; const all = this.sized();
+    this.gridBase = this.base;
+    const grid = (this.grid = gridFor(this.W, clock.offsetTop + clock.offsetHeight + (phone ? 12 : 24), this.H < 520 ? 0 : this.dockTop() - (phone ? 16 : 28), phone));
+    const at = spots(all, grid, this.W);
+    const places = [...at.values()]; const [left, right, top, bottom] = [Math.min(...places.map((p) => p.x - p.w / 2)), Math.max(...places.map((p) => p.x + p.w / 2)), Math.min(...places.map((p) => p.y - p.h / 2)), Math.max(...places.map((p) => p.y + p.h / 2))];
+    this.group = places.length ? { width: right - left, y: (top + bottom) / 2 } : { width: 0, y: 0 };
+    for (const piece of this.pieces.values()) {
+      const p = piece.el ? at.get(piece.id) : undefined;
+      piece.there = Boolean(p);
+      if (!p) { const icon = this.iconOf(piece); piece.x.to = icon.x; piece.y.to = icon.y; continue; }
+      if (piece.W !== p.w || piece.H !== p.h) { piece.W = p.w; piece.H = p.h; piece.el!.style.width = `${p.w}px`; piece.el!.style.height = `${p.h}px`; }
+      if (this.held?.piece === piece && this.held.lifted) continue;
+      if (slowly) { piece.x.to = p.x; piece.y.to = p.y; } else { piece.x.jump(p.x); piece.y.jump(p.y); }
+      if (first && !Spring.calm) { piece.y.jump(p.y + 60); piece.y.to = p.y; }
+    }
+    this.stale = true;
+    if (!this.held) setWithoutRoom(all.filter((p) => !p.there).map((p) => p.id));
+  }
+  private lift() {
+    const { held } = this;
+    if (!held || held.lifted) return;
+    held.lifted = true; this.touch = null; this.leaveDock();
+    if (held.piece.el) held.piece.el.dataset.held = '';
+  }
+  private carry(e: PointerEvent) {
+    const held = this.held!; const { piece } = held;
+    held.sinks = e.clientY > this.dockTop() - 14 && Math.abs(e.clientX - this.middle()) < this.dockWidth / 2 + 70;
+    piece.x.to = e.clientX + held.dx * (held.sinks ? 0.2 : 1); piece.y.to = held.sinks ? this.dockTop() - 4 : e.clientY + held.dy;
+    if (held.sinks || !this.grid || performance.now() - held.tested < 70) return;
+    held.tested = performance.now();
+    const all = this.sized(); const next = moved(all, piece.id, { x: piece.x.to, y: piece.y.to }, this.grid, this.W);
+    if (next.join('\0') !== all.map((p) => p.id).join('\0')) { this.order = next; this.settle(); }
+  }
+  private drop(sinks: boolean) {
+    const held = this.held!; const { piece } = held;
+    this.held = null; clearTimeout(held.hold);
+    if (!held.lifted) return;
+    this.swallow = performance.now() + 500;
+    if (piece.el) delete piece.el.dataset.held;
+    const ids = this.sized().map((p) => p.id);
+    this.order = sinks ? ids.filter((id) => id !== piece.id) : ids;
+    this.settle();
+    this.calls.arrange(this.order);
+  }
   /** The old background stays on top for a moment and fades. */
   private fade(next: string) {
     const from = this.glass.canvas;
@@ -114,8 +194,8 @@ export class Desktop {
     on('resize', this.measure);
     const box = new ResizeObserver(this.measure); box.observe(this.root); this.stop.signal.addEventListener('abort', () => box.disconnect());
     on('pointermove', (e) => this.move(e)); on('pointerdown', (e) => this.down(e)); on('pointerup', (e) => this.up(e)); on('pointercancel', (e) => this.up(e));
-    on('click', (e) => { if (performance.now() < this.swallow && (e.target as Element).closest?.('[data-dock]')) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
-    on('contextmenu', (e) => { if (!this.inDock(e.clientX, e.clientY) || this.onWindow(e) || this.model.open === 'settings' && this.W < WIDE) return; const item = this.at(e.clientX); e.preventDefault(); if (item && !item.id.startsWith('@')) this.calls.open('menu', item.id); });
+    on('click', (e) => { if (performance.now() < this.swallow && (e.target as Element).closest?.('[data-dock], [data-widget]')) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
+    on('contextmenu', (e) => { if ((e.target as Element).closest?.('[data-widget]')) e.preventDefault(); if (!this.inDock(e.clientX, e.clientY) || this.onWindow(e) || this.model.open === 'settings' && this.W < WIDE) return; const item = this.at(e.clientX); e.preventDefault(); if (item && !item.id.startsWith('@')) this.calls.open('menu', item.id); });
     document.documentElement.addEventListener('mouseleave', () => { this.leaveDock(); this.pointer = { x: 0, y: 0 }; }, { signal: this.stop.signal });
     this.root.addEventListener('focusin', (e) => { const el = (e.target as Element).closest<HTMLElement>('[data-dock]'); this.tipOf = el?.matches(':focus-visible') ? (this.items.find((i) => i.el === el) ?? null) : null; }, { signal: this.stop.signal });
     this.root.addEventListener('focusout', () => { this.tipOf = null; }, { signal: this.stop.signal });
@@ -125,8 +205,15 @@ export class Desktop {
   private onWindow = (e: MouseEvent) => isWindow(this.model.open) && !!(e.target as Element).closest?.(`[data-part="${this.model.open}"]`);
   private leaveDock() { this.s.swell.to = 0; this.tipOf = null; }
   private move(e: PointerEvent) {
-    const { W, H, touch: t, model } = this;
+    const { W, H, model } = this;
     this.pointer = { x: clamp((e.clientX / W - 0.5) * 2, -1, 1), y: clamp((e.clientY / H - 0.5) * 2, -1, 1) };
+    const { held } = this;
+    if (held && e.pointerId === held.id) {
+      // A mouse takes a widget at once. A finger holds it for a moment, because it also swipes over the desktop.
+      if (!held.lifted && Math.hypot(e.clientX - held.x, e.clientY - held.y) > 7) { if (held.finger) { clearTimeout(held.hold); this.held = null; } else this.lift(); }
+      if (this.held?.lifted) { this.carry(e); return; }
+    }
+    const { touch: t } = this;
     if (e.pointerType === 'mouse' || t?.dock) {
       if (this.inDock(e.clientX, e.clientY) && model.open !== 'menu' && !this.onWindow(e) && !(model.open === 'settings' && W < WIDE)) { this.s.swell.to = 1; this.over = e.clientX; this.tipOf = this.at(e.clientX); } else this.leaveDock();
     }
@@ -150,6 +237,8 @@ export class Desktop {
     if (this.model.open && this.model.open !== 'apps' && !isWindow(this.model.open) && !on.closest('[data-panel], [data-part="toggle"]') && !(dock && this.model.open === 'settings')) { this.calls.open(null); this.swallow = performance.now() + 500; return; }
     if (on.closest('[data-panel]') && this.model.open !== 'apps') return;
     const finger = e.pointerType !== 'mouse';
+    const name = dock || this.model.open ? undefined : on.closest<HTMLElement>('[data-widget]')?.dataset.widget; const piece = name === undefined ? undefined : this.pieces.get(name);
+    if (piece) this.held = { piece, id: e.pointerId, x: e.clientX, y: e.clientY, dx: piece.x.x - e.clientX, dy: piece.y.x - e.clientY, lifted: false, sinks: false, finger, tested: 0, hold: finger ? setTimeout(() => this.lift(), 340) : undefined };
     this.touch = { x: e.clientX, y: e.clientY, lastY: e.clientY, at: e.timeStamp, speed: 0, dock, finger, moved: false, drag: null, hold: undefined };
     if (!dock) return;
     const item = this.at(e.clientX);
@@ -158,6 +247,7 @@ export class Desktop {
   }
   private up(e: PointerEvent) {
     for (const item of this.items) item.press.to = 1;
+    if (this.held && e.pointerId === this.held.id) this.drop(this.held.sinks && e.type === 'pointerup');
     const t = this.touch;
     if (!t) return;
     this.touch = null; clearTimeout(t.hold);
@@ -247,11 +337,30 @@ export class Desktop {
     }
     const control = this.parts.get('control'); const toggle = this.parts.get('toggle'); let covered = 0;
     if (control && toggle) {
+      // It ends above the dock, unless the screen is too low for that.
+      const room = `${Math.floor((H < 520 ? H - 10 : this.dockTop() - 14) - 48 - this.safe.top)}px`;
+      if (control.style.maxHeight !== room) control.style.maxHeight = room;
       const k = clamp(s.control.x, 0, 1.12); const b = toggle.getBoundingClientRect(); const [w1, h1] = [control.offsetWidth, control.offsetHeight]; const [x1, y1] = [W - w1 - 10, 48 + this.safe.top];
       if (k > 0.01) panes[3] = { x: lerp(b.left, x1, k), y: lerp(b.top, y1, k), w: lerp(b.width, w1, k), h: lerp(b.height, h1, k), round: lerp(18, 32, clamp(k, 0, 1)), tint: tint(0.64) * clamp(k * 8, 0, 1) };
       put(control, `translate3d(${x1}px,${lerp(b.top, y1, k).toFixed(1)}px,0) scale(${(0.9 + 0.1 * k).toFixed(3)})`, clamp(k * 2.2 - 1.2, 0, 1));
       const clock = this.parts.get('digits');
       if (clock && x1 < middle + clock.offsetWidth / 2 + 12) covered = clamp(k, 0, 1);
+    }
+    const notice = this.parts.get('notice');
+    if (notice && toggle) {
+      // A drop falls out of the button for the control centre, and then becomes as wide as its words. It leaves in the same way.
+      s.spread.to = model.telling && (calm || s.drop.x > 0.4) ? 1 : 0; s.drop.to = model.telling || s.spread.x > 0.4 ? 1 : 0;
+      const b = toggle.getBoundingClientRect(); const [w1, h1] = [notice.offsetWidth, notice.offsetHeight]; const [x1, y1] = [W < PHONE ? (W - w1) / 2 : W - w1 - 16, 54 + this.safe.top];
+      const fall = clamp(s.drop.x, 0, 1.1); const wide = clamp(s.spread.x, 0, W < PHONE ? 1.015 : 1.08); // a phone has no room to swing beyond it
+      const [w, h] = [lerp(26, w1, wide), lerp(26, h1, clamp(s.spread.x * 1.3, 0, 1.03))]; const [mx, my] = [lerp(b.left + b.width / 2, x1 + w1 / 2, lerp(fall * 0.12, 1, wide)), lerp(b.top + b.height / 2, y1 + h1 / 2, fall)];
+      if (fall > 0.02 && !notice.dataset.over) {
+        panes.push({ x: mx - w / 2, y: my - h / 2, w, h, round: Math.min(26, h / 2), tint: tint(0.6) * clamp(fall * 3, 0, 1) });
+        const drips = clamp(fall * (1.6 - wide), 0, 1);
+        if (drips > 0.02) panes.push({ x: b.left + 5, y: b.top + 3, w: b.width - 10, h: b.height - 6, round: 16, tint: 0.3 * drips });
+      }
+      put(notice, `translate3d(${(mx - w1 / 2).toFixed(1)}px,${(my - h1 / 2).toFixed(1)}px,0) scale(${(0.8 + 0.2 * clamp(wide, 0, 1)).toFixed(3)})`, clamp(wide * 5 - 4, 0, 1));
+      const clock = this.parts.get('digits');
+      if (clock && x1 < middle + clock.offsetWidth / 2 + 12) covered = Math.max(covered, clamp(s.spread.x, 0, 1));
     }
     const calmness = clamp(s.apps.x, 0, 1);
     const sheet = this.parts.get('settings');
@@ -286,16 +395,44 @@ export class Desktop {
       put(apps, '', clamp(k * 1.5 - 0.35, 0, 1));
       if (k > 0.01) [...apps.querySelectorAll<HTMLElement>('[data-tile]')].forEach((tile, i) => { const q = clamp(k * 1.25 - Math.min(i, 10) * 0.03, 0, 1.08); tile.style.transform = `translate3d(${(cx * 5).toFixed(1)}px,${((1 - q) * 90 + cy * 4).toFixed(1)}px,0) scale(${(0.7 + 0.3 * q).toFixed(3)})`; });
     }
+    this.placeWidgets(now, dt, panes, tint(0.6), middle, aside);
     const clock = this.parts.get('clock'); const enter = calm ? 0 : Math.exp(-age * 3.2);
     if (clock) put(clock, `translate3d(${(cx * 9 + middle - W / 2).toFixed(2)}px,${(cy * 6 - calmness * 60 - enter * 26).toFixed(2)}px,0) scale(${(1 - calmness * 0.12 - covered * 0.05 + enter * 0.05).toFixed(4)})`, clamp((1 - calmness * 1.4) * (1 - covered * 1.3) * (1 - enter), 0, 1));
 
     // The background moves slowly: while nothing else does, half the frames are enough, and none when it stands still.
-    const moving = turning || Object.values(s).some((x) => x.moving) || this.items.some((i) => i.swell.moving || i.rise.moving || i.press.moving);
+    const moving = turning || Object.values(s).some((x) => x.moving) || [...this.pieces.values()].some((p) => p.x.moving || p.y.moving || p.s.moving) || this.items.some((i) => i.swell.moving || i.rise.moving || i.press.moving);
     if (!moving && !this.stale && (calm || now - this.drawn < 30)) return;
     if (model.leaving && s.leave.x > 0.97) return;
     this.stale = false; this.panes = panes;
     this.paintGlass(now);
   };
+  private placeWidgets(now: number, dt: number, panes: Pane[], tint: number, middle: number, aside: number) {
+    if (!this.pieces.size) return;
+    const { s, W, H } = this;
+    if (Math.abs(this.gridBase - this.base) > 0.5) this.settle();
+    // What opens over them makes them step back, so that no two texts lie on top of each other.
+    const covers = ([['control', s.control.x], ['notice', s.spread.x], ['menu', s.menu.x], ...(W < WIDE ? [['settings', s.settings.x] as const] : [])] as const).flatMap(([part, k]) => {
+      const el = this.parts.get(part);
+      if (!el || k < 0.01) return [];
+      const [w, h] = [el.offsetWidth, el.offsetHeight]; const x = part === 'control' ? W - w - 10 : part === 'notice' ? (W < PHONE ? (W - w) / 2 : W - w - 16) : part === 'menu' ? clamp((this.menuItem?.x ?? 0) - w / 2, 10, W - w - 10) : (W - w) / 2; const y = part === 'control' ? 48 + this.safe.top : part === 'notice' ? 54 + this.safe.top : part === 'menu' ? this.dockTop() - 18 - h : H - h - 8;
+      return [{ x: x - NEAR, y: y - NEAR, r: x + w + NEAR, b: y + h + NEAR, k: clamp(k, 0, 1) }];
+    });
+    const shut = clamp(1 - 1.4 * Math.max(s.apps.x, s.leave.x, ...WINDOWS.map((win) => s[win].x)), 0, 1);
+    const fit = this.group.width ? lerp(1, Math.min(1, (W - 434 - 40) / this.group.width), W >= WIDE ? aside : 0) : 1;
+    for (const p of this.pieces.values()) {
+      const held = this.held?.piece === p && this.held.lifted ? this.held : null;
+      p.s.to = !p.there || now < p.born ? 0 : held ? (held.sinks ? 0.36 : 1.045) : 1;
+      for (const spring of [p.x, p.y, p.s]) spring.step(dt);
+      const hides = held ? 0 : Math.max(0, ...covers.map((c) => (p.x.x - p.W / 2 < c.r && p.x.x + p.W / 2 > c.x && p.y.x - p.H / 2 < c.b && p.y.x + p.H / 2 > c.y ? c.k : 0)));
+      const size = Math.max(0, p.s.x) * (1 - hides) * fit; const deep = held ? 1.6 : 1;
+      const [x, y] = [middle + (p.x.x - W / 2) * fit + s.camX.x * 5 * deep, this.group.y + (p.y.x - this.group.y) * fit + s.camY.x * 4 * deep];
+      const [w, h] = [p.W * size * lerp(0.9, 1, shut), p.H * size * lerp(0.9, 1, shut)];
+      if (size > 0.06 && shut > 0.02) panes.push({ x: x - w / 2, y: y - h / 2, w, h, round: 30 * size, tint: tint * shut });
+      if (!p.el) { if (p.s.x < 0.04) this.pieces.delete(p.id); continue; }
+      const seen = clamp((size / fit) * 2.4 - 1.2, 0, 1) * clamp(shut * 2 - 1, 0, 1);
+      p.el.style.transform = `translate3d(${(x - p.W / 2).toFixed(2)}px,${(y - p.H / 2).toFixed(2)}px,0) scale(${(size * lerp(0.9, 1, shut)).toFixed(4)})`; p.el.style.opacity = seen.toFixed(3); p.el.style.visibility = seen < 0.02 ? 'hidden' : '';
+    }
+  }
   private paint() {
     this.light = lightAt(this.hour, this.mood());
     const root = document.documentElement;
@@ -322,6 +459,7 @@ export class Desktop {
   private plain() {
     document.documentElement.dataset.plain = '';
     while (this.flat.length < this.panes.length) { const el = document.createElement('div'); el.className = 'pane'; this.glass.canvas.after(el); this.flat.push(el); }
+    this.flat.slice(this.panes.length).forEach((el) => { el.hidden = true; });
     this.panes.forEach((p, i) => { const el = this.flat[i]!; el.hidden = p.w < 2 || p.h < 2; el.style.cssText = `transform:translate(${p.x}px,${p.y}px);width:${p.w}px;height:${p.h}px;border-radius:${p.round}px;--tint:${Math.round(p.tint * 100)}%`; });
   }
 }

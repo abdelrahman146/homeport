@@ -6,6 +6,8 @@ export interface AppView {
   state: AppState;
   /** Only for the admin: whether the config says how, and what went wrong the last time. */
   canStart: boolean; canStop: boolean; error: string | null;
+  /** Also only for the admin: whether it brings something for the desktop. */
+  widget: boolean;
 }
 export interface View {
   name: string; version: string;
@@ -21,5 +23,7 @@ export interface View {
   notes: 'open' | 'locked' | null;
   code: 'open' | 'locked' | null;
   computer: 'open' | 'locked' | null;
+  /** Only for the admin: the number of the newest notification for the open dashboard, or 0. */
+  news: number;
   apps: AppView[];
 }

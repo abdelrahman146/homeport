@@ -3,10 +3,12 @@ import type { Server } from 'node:http';
 import { createAdaptorServer } from '@hono/node-server';
 import path from 'node:path';
 import { createApp } from './app.ts';
+import { tellThrough } from './apps.ts';
 import { closeComputer, watchComputer } from './computer.ts';
 import { type Config, parseConfig, readConfig } from './config.ts';
 import { log, pruneLogs } from './log.ts';
 import { drawnFor, logoProblem } from './logo.ts';
+import { watchForNews } from './news.ts';
 import { Gateway, dashboardPort, render } from './nginx.ts';
 import { PACKAGE_ROOT, ensureHome, paths, writeFileAtomic } from './paths.ts';
 import { namesOf, readTailnet } from './tailscale.ts';
@@ -81,6 +83,8 @@ await refresh();
 writeFileAtomic(paths.state, JSON.stringify({ pid: process.pid, port, version }));
 log.info('started', { port, version, pid: process.pid });
 void learnNames();
+tellThrough(`http://127.0.0.1:${dashboardPort(config)}/api/tell`);
+watchForNews(() => config);
 setInterval(() => { void learnNames(); terminal.check(); }, 60_000);
 
 // Editors save by replacing the file, so the folder is watched and not the file itself.

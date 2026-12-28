@@ -11,6 +11,8 @@ const appSchema = z.strictObject({
   icon: z.string().optional(),
   port,
   health: webPath.default('/'),
+  /** Where the app says what its widget on the desktop shows, as JSON. */
+  widget: webPath.optional(),
   start: z.string().trim().min(1).optional(),
   stop: z.string().trim().min(1).optional(),
 });

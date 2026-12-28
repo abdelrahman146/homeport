@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { type Context, Hono } from 'hono';
 import type { Battery, Drive, Line, Look, Mood, Past, Span } from '../shared/computer.ts';
+import type { Meter } from '../shared/widgets.ts';
 import type { Config } from './config.ts';
 import { log } from './log.ts';
 import { paths, writeFileAtomic } from './paths.ts';
@@ -134,11 +135,27 @@ export function closeComputer() {
   keep();
 }
 
-async function lookNow(config: Config, span: Span): Promise<Look> {
-  const [m, drives, listening] = await Promise.all([now(), readDrives(), listenersOf(config)]);
+/** How it is doing now, in one sentence, with everything that sentence was made from. */
+async function stateNow(config: Config) {
+  const [m, drives] = await Promise.all([now(), readDrives()]);
   const state = { cpu: history.busy(m.at), level: m.memory.level, drives, battery: m.battery, up: os.uptime(), most: null };
   let mood = moodOf(state);
   if (mood.about === 'memory' || mood.about === 'cpu') mood = moodOf({ ...state, most: (await programsBy(mood.about, config)).find((p) => p.kind !== 'mac') ?? null });
+  return { m, drives, mood };
+}
+export const moodNow = async (config: Config) => (await stateNow(config)).mood;
+/** The little that a widget shows. A computer without a battery says how full its drive is instead. */
+export async function glance(config: Config): Promise<{ mood: Mood; meters: Meter[] }> {
+  const { m: { battery, memory }, drives: [drive], mood } = await stateNow(config);
+  const meters: Meter[] = [];
+  if (battery) meters.push({ name: 'Battery', part: battery.level, says: `${Math.round(battery.level * 100)}%${battery.charging ? ', charging' : !battery.plugged && battery.minutes ? `, ${howLong(battery.minutes)}` : ''}` });
+  else if (drive) meters.push({ name: 'Storage', part: 1 - drive.free / drive.total, says: `${small.format(Math.round(drive.free / GB))} GB free` });
+  meters.push({ name: 'Memory', part: memory.used / memory.total, says: `${small.format(memory.used / 2 ** 30)} of ${small.format(memory.total / 2 ** 30)} GB` });
+  return { mood, meters };
+}
+
+async function lookNow(config: Config, span: Span): Promise<Look> {
+  const [{ m, drives, mood }, listening] = await Promise.all([stateNow(config), listenersOf(config)]);
   const { used, total, swapped } = m.memory;
   return { mood, cpu: m.cpu, memory: { used, total, swapped }, drives, battery: m.battery, network: m.network, ports: listening.length, awake: awake !== null, hour: history.past('hour', m.at), day: span === 'day' ? history.past('day', m.at) : null };
 }

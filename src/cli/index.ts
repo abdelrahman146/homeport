@@ -14,7 +14,7 @@ const { PACKAGE_ROOT, ensureHome, paths } = await import('../server/paths.ts');
 const { changeConfig, needConfig, readConfig } = await import('../server/config.ts');
 const { dashboardPort, endLeftover, findNginx } = await import('../server/nginx.ts');
 const { logFile } = await import('../server/log.ts');
-const { startApp, stateOf, stopApp } = await import('../server/apps.ts');
+const { startApp, stateOf, stopApp, tellThrough } = await import('../server/apps.ts');
 const { readServing, readTailnet, targetOf } = await import('../server/tailscale.ts');
 const { quitTerminals } = await import('../server/terminal.ts');
 const { isPortFree, portOwner } = await import('./ports.ts');
@@ -37,6 +37,8 @@ const HELP = `Homeport: one address for the apps on this computer
   homeport app list              Show your apps
   homeport app start <app>       Start an app
   homeport app stop <app>        Stop an app
+  homeport tell <text>           Show a message on the dashboard and on your devices
+                                 --title <title>, and --app <app> to say whose it is
   homeport logs [-n N]           Show today's log
   homeport doctor                Check that everything needed is there
   homeport install               Install or update from this copy
@@ -127,9 +129,17 @@ async function controlApp(what: string | undefined, id: string | undefined) {
   const app = apps[id]!;
   const up = (await stateOf(id, app)) === 'running';
   if (up === (what === 'start')) { console.log(`${app.name} is ${up ? 'already running' : 'not running'}.`); return; }
+  tellThrough(`http://127.0.0.1:${dashboardPort(needConfig())}/api/tell`);
   console.log(`${what === 'start' ? 'Starting' : 'Stopping'} ${app.name}…`);
   await (what === 'start' ? startApp : stopApp)(id, app);
   console.log(what === 'start' ? 'Running.' : 'Stopped.');
+}
+
+async function tell(text: string, title: string | undefined, app: string | undefined) {
+  if (!text && !title) fail('Say what to show, for example: homeport tell "The film is ready"');
+  const port = (await runningPort()) ?? fail('Not running. Start it with: homeport start');
+  const answer = await fetch(`http://127.0.0.1:${dashboardPort({ port })}/api/tell`, { method: 'POST', body: JSON.stringify({ text, title, app }), signal: AbortSignal.timeout(5000) });
+  if (!answer.ok) fail(((await answer.json().catch(() => ({}))) as { error?: string }).error ?? 'It did not work. The details are in the log.');
 }
 
 async function doctor() {
@@ -207,7 +217,7 @@ async function offerUpdate() {
 
 const { values, positionals } = (() => {
   try {
-    return parseArgs({ allowPositionals: true, options: { replace: { type: 'boolean' }, lines: { type: 'string', short: 'n' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
+    return parseArgs({ allowPositionals: true, options: { replace: { type: 'boolean' }, lines: { type: 'string', short: 'n' }, title: { type: 'string' }, app: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
   } catch (e) { return fail(`${(e as Error).message}\n\n${HELP}`); }
 })();
 
@@ -230,6 +240,7 @@ try {
     }
     case 'password': ensureHome(); await choosePassword(); break;
     case 'app': case 'apps': await controlApp(positionals[1], positionals[2]); break;
+    case 'tell': await tell(positionals.slice(1).join(' '), values.title, values.app); break;
     case 'logs': logs(Number(values.lines) || 50); break;
     case 'doctor': await doctor(); break;
     case 'uninstall': await uninstall(); break;

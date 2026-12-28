@@ -1,10 +1,11 @@
-import { type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { type Found, type Hit, type Item, type Listing, type Place, type Places, showsAs } from '../shared/files.ts';
 import { isText } from '../shared/languages.ts';
 import { fold, isNote, marksIn } from '../shared/notes.ts';
 import { Preview, type PreviewActs, Thumb } from './Preview.tsx';
 import { Switch } from './Settings.tsx';
+import { followWidget, putWidget, takeWidget, useArrangement } from './arrangement.ts';
 import { Draw, type Drawn, Picture } from './drawings.tsx';
 import { Doing, type Failed, Marked, Sheet, abc, asker, things } from './parts.tsx';
 import { hourCycleOf, useSettings } from './settings.ts';
@@ -85,9 +86,10 @@ const isHere = () => location.hash === '#files';
 /** Things are told apart by their paths, because a search finds the same name in several folders. */
 type Asked = { what: 'menu'; item: Hit; x: number; y: number } | { what: 'look'; x: number; y: number } | { what: 'favourite'; place: Place; x: number; y: number } | { what: 'name'; item: Hit | null } | { what: 'trash'; paths: string[] } | { what: 'move'; paths: string[] };
 
-export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onSignedOut }: { open: boolean; terminal: boolean; onTerminal: (folder: string) => void; /** Opens a Markdown file in the notes, when they are turned on. */ onNote: ((path: string) => void) | null; /** Opens a text or a whole folder in Code, when that is turned on. */ onCode: ((path: string, folder: boolean) => void) | null; onClose: () => void; onSignedOut: () => void }) {
+export function Files({ open, wanted: asksFor, terminal, onTerminal, onNote, onCode, onClose, onSignedOut }: { open: boolean; /** A folder to open, and a file to show in it, chosen on the desktop. */ wanted: RefObject<{ folder: string; file?: string } | null>; terminal: boolean; onTerminal: (folder: string) => void; /** Opens a Markdown file in the notes, when they are turned on. */ onNote: ((path: string) => void) | null; /** Opens a text or a whole folder in Code, when that is turned on. */ onCode: ((path: string, folder: boolean) => void) | null; onClose: () => void; onSignedOut: () => void }) {
   const { clock } = useSettings();
   const hourCycle = useMemo(() => hourCycleOf(clock), [clock]);
+  const widgets = useArrangement();
   const frame = useRef<HTMLElement>(null);
   const { phone, full, setFull, drag, bar } = useWindow(frame, open);
   const [places, setPlaces] = useState<Place[]>([]);
@@ -160,12 +162,14 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
   current.current = at.folder;
   useEffect(() => {
     if (!open) return;
-    if (step().folder === undefined) history.replaceState({ ...step(), folder: current.current }, '', '#files');
+    const wish = asksFor.current; asksFor.current = null;
+    if (wish) { history.replaceState({ own: step().own, deep: step().deep, folder: wish.folder } satisfies Step, '', '#files'); if (wish.file) view(wish.file, wish.folder); }
+    else if (step().folder === undefined) history.replaceState({ ...step(), folder: current.current }, '', '#files');
     arrive();
     const back = () => { if (isHere()) arrive(); };
     addEventListener('popstate', back);
     return () => removeEventListener('popstate', back);
-  }, [open, arrive]);
+  }, [open, arrive, view, asksFor]);
   const way = useMemo(() => wayTo(folder, places), [folder, places]);
   const searches = at.words !== undefined;
   /** One up, or back to where this began: the start, or a search. */
@@ -283,6 +287,7 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
   /** After a change: says it, and shows everything as it is now. */
   const done = (text: string, gone: string[] = [], named?: { from: string; to: string }) => {
     const large = at.file === undefined ? null : join(folder, at.file);
+    if (named) followWidget(named.from, named.to);
     // What is shown large goes on to its new name, or to the next one.
     if (large && named?.from === large) { const to = nameIn(named.to); setItems((old) => old && { ...old, all: old.all.map((i) => (i.name === at.file ? { ...i, name: to } : i)) }); view(to); }
     if (large && gone.includes(large)) { const i = shows.findIndex((x) => x.path === large); const next = shows[i + 1] ?? shows[i - 1]; setItems((old) => old && { ...old, all: old.all.filter((x) => !gone.includes(join(folder, x.name))) }); if (i >= 0 && next) view(next.name); else history.back(); }
@@ -364,6 +369,7 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
   const say = (paths: string[]) => (paths.length === 1 ? `“${nameIn(paths[0]!)}”` : things(paths.length));
   /** Offers to keep a folder at hand, unless it is there anyway. */
   const starring = (path: string) => !places.some((p) => p.path === path) && (favourites.some((f) => f.path === path) ? <button type="button" onClick={() => star(path, null)}><Draw it="star" />Remove from favourites</button> : <button type="button" onClick={() => star(path, favourites.length)}><Draw it="star" />Add to favourites</button>);
+  const onDesktop = (path: string) => { const id = `folder:${path}`; return widgets.includes(id) ? <button type="button" onClick={() => { setAsked(null); takeWidget(id); }}><Draw it="desktop" />Take off the desktop</button> : <button type="button" onClick={() => { setAsked(null); putWidget(id); setNote({ text: `“${nameIn(path)}” is on the desktop now.`, bad: false }); }}><Draw it="desktop" />Put on the desktop</button>; };
   const start = (p: Place) => <button key={p.path} type="button" data-kind={p.kind} aria-current={(!phone && p === placeNow) || undefined} title={!phone && p.kind === 'favourite' ? p.path : undefined} onClick={() => go(p.path)} onContextMenu={p.kind === 'favourite' ? (e) => { e.preventDefault(); setAsked({ what: 'favourite', place: p, x: e.clientX, y: e.clientY }); } : undefined}>{p.kind === 'favourite' ? <Picture name={p.name} folder /> : <Draw it={p.kind} />}<bdi>{p.name}</bdi>{twice(p)}</button>;
   /** The whole home folder is searched anyway. */
   const narrow = folder !== '' && folder !== home;
@@ -475,6 +481,7 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
             {one && !phone && !large && <button type="button" onClick={() => openIt(item)}><Draw it={item.folder ? 'open' : onNote && isNote(item.name) ? 'sheet' : 'open'} />{!item.folder && onNote && isNote(item.name) ? 'Open in Notes' : 'Open'}</button>}
             {one && finding && <button type="button" onClick={() => reveal(item.path)}><Draw it="find" />Show in its folder</button>}
             {one && item.folder && starring(item.path)}
+            {one && item.folder && onDesktop(item.path)}
             {one && onCode && (item.folder || isNote(item.name)) && <button type="button" onClick={() => { setAsked(null); keepWords(); onCode(item.path, item.folder); }}><Draw it="code" />Open in Code</button>}
             <button type="button" onClick={() => fetchThem(paths)}><Draw it="down" />{one && !item.folder ? 'Download' : 'Download as zip'}</button>
             {one && item.folder && terminal && <button type="button" onClick={() => { setAsked(null); keepWords(); onTerminal(item.path); }}><Draw it="terminal" />Open in Terminal</button>}
@@ -487,6 +494,7 @@ export function Files({ open, terminal, onTerminal, onNote, onCode, onClose, onS
       {asked?.what === 'look' && (
         <Sheet label="Order and hidden files" at={phone ? null : asked} onClose={() => setAsked(null)}>
           {!searches && starring(folder)}
+          {!searches && folder && onDesktop(folder)}
           {!searches && ([['name', 'By name', false], ['changed', 'Newest first', true], ['size', 'Largest first', true]] as const).map(([by, name, down]) => <button key={by} type="button" aria-pressed={how.by === by && how.down === down} onClick={() => { change({ by, down }); setAsked(null); }}>{how.by === by && how.down === down ? <Draw it="tick" /> : <svg viewBox="0 0 20 20" aria-hidden="true" />}{name}</button>)}
           <div className="setting"><span>Show hidden files</span><Switch on={how.hidden} label="Show hidden files" onChange={() => change({ hidden: !how.hidden })} /></div>
         </Sheet>

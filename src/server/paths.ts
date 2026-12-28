@@ -15,6 +15,8 @@ export const paths = {
   home: HOME, config: at('config.yaml'), app: at('app'), icons: at('icons'), logs: at('logs'), favourites: at('favourites.json'),
   /** What was chosen in the window about this computer. */
   computer: at('computer.json'),
+  /** What was told, who may tell, and the devices that asked for it. */
+  news: at('news.json'),
   /** Programs that understand languages, installed from the dashboard. */
   helpers: at('helpers'),
   nginx: at('nginx'), nginxConfig: at('nginx', 'nginx.conf'), extra: at('nginx', 'extra'),
@@ -73,6 +75,7 @@ admin:
 #     icon: icons/recipes.svg        # a file in this folder
 #     port: 5000                     # where it listens on 127.0.0.1
 #     health: /                      # answers when the app is up
+#     widget: /widget                # what it shows on the desktop, see the README
 #     start: recipes start
 #     stop: recipes stop             # without it, Homeport ends what "start" began
 apps: {}
