@@ -67,6 +67,10 @@ admin:
 # open it, and quit programs from there.
 # computer: true
 
+# Docker, when it is on this computer: containers, their logs, a command line inside of them, and cleaning up. Only
+# the admin can open it.
+# docker: true
+
 # Each app is served at /apps/<its key>/. For example:
 #
 #   recipes:

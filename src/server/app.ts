@@ -8,6 +8,7 @@ import { canStop, errorOf, startApp, stateOf, stopApp } from './apps.ts';
 import { codeApi } from './code.ts';
 import { computerApi } from './computer.ts';
 import type { Config } from './config.ts';
+import { dockerApi } from './docker.ts';
 import { filesApi } from './files.ts';
 import { log } from './log.ts';
 import { hear, newest, newsApi, seenOn } from './news.ts';
@@ -39,8 +40,8 @@ const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCode
 export function createApp(controls: Controls) {
   const app = new Hono();
   const WEB = path.join(PACKAGE_ROOT, 'dist', 'web');
-  const door = (what: 'files' | 'notes' | 'code' | 'computer') => (c: Context) => { const config = controls.config(); return doorFor(config[what], config.admin, getCookie(c, COOKIE)); };
-  const [files, notes, code, computer] = [door('files'), door('notes'), door('code'), door('computer')];
+  const door = (what: 'files' | 'notes' | 'code' | 'computer' | 'docker') => (c: Context) => { const config = controls.config(); return doorFor(config[what], config.admin, getCookie(c, COOKIE)); };
+  const [files, notes, code, computer, docker] = [door('files'), door('notes'), door('code'), door('computer'), door('docker')];
   const admin = (c: Context) => isAdmin(controls.config().admin, getCookie(c, COOKIE));
   /** The cookie goes to Homeport's own API and never to the apps, which share the address. */
   const remember = (c: Context, token: string, maxAge: number) => setCookie(c, COOKIE, token, { httpOnly: true, sameSite: 'Strict', path: '/api', maxAge, secure: c.req.header('x-forwarded-proto') === 'https' });
@@ -84,7 +85,7 @@ export function createApp(controls: Controls) {
     const isBoss = admin(c);
     if (isBoss) seenOn(c.req.header('x-device'));
     return c.json({
-      name: config.name, version: controls.version, admin: isBoss, canLogin: !!config.admin?.password, problem: isBoss ? controls.problem() : null, terminal: terminalFor(config, getCookie(c, COOKIE)), files: files(c), notes: notes(c), code: code(c), computer: computer(c), news: isBoss ? newest() : 0,
+      name: config.name, version: controls.version, admin: isBoss, canLogin: !!config.admin?.password, problem: isBoss ? controls.problem() : null, terminal: terminalFor(config, getCookie(c, COOKIE)), files: files(c), notes: notes(c), code: code(c), computer: computer(c), docker: docker(c), news: isBoss ? newest() : 0,
       apps: await Promise.all(Object.entries(config.apps).map(async ([id, a]) => {
         const icon = pictureIn(a.icon, PICTURES);
         return {
@@ -127,6 +128,7 @@ export function createApp(controls: Controls) {
   app.route('/api/notes', notesApi(notes, files));
   app.route('/api/code', codeApi(code));
   app.route('/api/computer', computerApi(computer, controls.config));
+  app.route('/api/docker', dockerApi(docker));
   app.route('/api/news', newsApi(admin, controls.config));
   app.route('/api/widgets', widgetsApi((c) => (admin(c) ? 'open' : 'locked'), { computer, notes, files }, controls.config));
   app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));

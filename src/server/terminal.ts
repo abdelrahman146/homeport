@@ -28,7 +28,7 @@ class Host {
     for (const old of fs.readdirSync(paths.run)) if (old.startsWith(`${this.kind}-`) && /-\d+\.sock$/.test(old)) await ask(path.join(paths.run, old)); // of an older version, which no page can reach
     const own = path.extname(import.meta.filename);
     const out = fs.openSync(this.log, 'w', 0o600);
-    const child = spawn(process.execPath, [...process.execArgv.filter((a) => !a.startsWith('--watch')), path.join(import.meta.dirname, `terminal-host${own}`), this.file], { detached: true, stdio: ['ignore', out, out], cwd: own === '.ts' ? process.cwd() : paths.home });
+    const child = spawn(process.execPath, [...process.execArgv.filter((a) => !a.startsWith('--watch')), path.join(import.meta.dirname, `terminal-host${own}`), this.file, this.kind], { detached: true, stdio: ['ignore', out, out], cwd: own === '.ts' ? process.cwd() : paths.home });
     fs.closeSync(out);
     child.unref();
     let ended = false;
@@ -48,8 +48,12 @@ class Host {
 const terminals = new Host('tty', 2, 'terminal.log');
 /** What Code runs. */
 const runs = new Host('code', 1, 'code.log');
+/** The shells inside of containers. */
+const inside = new Host('docker', 1, 'docker.log');
 /** Ends every terminal, and everything that was run. */
-export const quitTerminals = () => Promise.all([terminals.quit(), runs.quit()]);
+export const quitTerminals = () => Promise.all([terminals.quit(), runs.quit(), inside.quit()]);
+/** Which address leads to which of them, and what in the config opens it. */
+const PLACES: Record<string, ['terminal' | 'code' | 'docker', Host]> = { '/api/terminal': ['terminal', terminals], '/api/code/runs': ['code', runs], '/api/docker/shells': ['docker', inside] };
 
 export function serveTerminal(server: Server, config: () => Config, hosts: () => string[]) {
   const open = new Map<Duplex, () => boolean>();
@@ -58,8 +62,9 @@ export function serveTerminal(server: Server, config: () => Config, hosts: () =>
     socket.on('error', () => socket.destroy());
     const { host, origin } = req.headers;
     if (!isKnownHost(host, hosts())) return refuse(socket, 403);
-    const [what, host_] = req.url === '/api/terminal' ? (['terminal', terminals] as const) : req.url === '/api/code/runs' ? (['code', runs] as const) : [null, null];
-    if (!what) return refuse(socket, 404);
+    const place = Object.hasOwn(PLACES, req.url ?? '') ? PLACES[req.url!] : undefined;
+    if (!place) return refuse(socket, 404);
+    const [what, host_] = place;
     // Any website may open a WebSocket to any address, and the browser only says where it came from. So that has to be there, and be this page.
     if (!origin || !isSameOrigin(origin, host)) return refuse(socket, 403);
     const token = cookieOf(req);
@@ -84,6 +89,7 @@ export function serveTerminal(server: Server, config: () => Config, hosts: () =>
       for (const [socket, may] of open) if (!may()) socket.destroy();
       if (!config().terminal) void terminals.quit();
       if (!config().code) void runs.quit();
+      if (!config().docker) void inside.quit();
     },
     /** The terminals themselves go on. */
     close() { for (const socket of open.keys()) socket.destroy(); },

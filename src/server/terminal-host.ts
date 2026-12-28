@@ -1,5 +1,5 @@
 // Holds the terminals, in a process of its own: they go on when nobody is looking, and when Homeport is restarted or updated.
-// The commands that Code runs are held in the same way, by a second process of this kind.
+// The commands that Code runs are held in the same way, by a second process of this kind, and the shells inside of containers by a third.
 // It listens on a socket file that only this user can open. Who may come in is decided by terminal.ts.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -22,6 +22,13 @@ const { SerializeAddon: Serialize } = need('@xterm/addon-serialize') as typeof i
 const { Unicode11Addon } = need('@xterm/addon-unicode11') as typeof import('@xterm/addon-unicode11');
 
 const file = process.argv[2]!;
+/** This one only opens shells inside of containers. The page says in which, and never what is run on this computer. */
+const onlyInside = process.argv[3] === 'docker';
+const DOCKER = process.env.HOMEPORT_DOCKER ?? 'docker';
+function intoContainer(id: string) {
+  if (!/^[a-f0-9]{12,64}$/.test(id)) throw new Error('This is not a container.');
+  return `${quoted(DOCKER)} exec -it -e TERM=xterm-256color ${id} sh -c 'if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi'`;
+}
 const MOST = 24;
 /** So many commands that ended are still remembered, with what they said. */
 const ENDED = 30;
@@ -169,7 +176,7 @@ function stop(shell: Shell) {
   setTimeout(() => { if (!shell.run!.ended) end(shell); }, 2500).unref();
 }
 function begin(page: Page, m: Extract<ToTerminal, { do: 'run' }>) {
-  const run: Run = { id: randomUUID(), folder: m.folder, task: m.task, command: m.command, began: Date.now(), ended: null, code: null, stopped: false, said: null };
+  const run: Run = { id: randomUUID(), folder: m.folder, task: m.task, command: onlyInside ? intoContainer(m.task) : m.command, began: Date.now(), ended: null, code: null, stopped: false, said: null };
   const start = () => { const made = open(size(m.cols, 500), size(m.rows, 300), m.folder, run); tellRuns(); sendScreen(page, made); };
   const before = [...shells.values()].find((s) => s.run?.folder === m.folder && s.run.task === m.task);
   if (!before) { start(); return; }
@@ -185,7 +192,13 @@ function end(shell: Shell) {
 function hear(page: Page, message: ToTerminal) {
   const shell = page.shows;
   switch (message.do) {
-    case 'new': { const made = open(size(message.cols, 500), size(message.rows, 300), typeof message.folder === 'string' ? message.folder : undefined); tellTabs(); sendScreen(page, made); return; }
+    case 'new': {
+      if (onlyInside) return;
+      const made = open(size(message.cols, 500), size(message.rows, 300), typeof message.folder === 'string' ? message.folder : undefined);
+      tellTabs();
+      sendScreen(page, made);
+      return;
+    }
     case 'show': {
       const wanted = shells.get(message.id);
       if (!wanted) return;

@@ -85,7 +85,7 @@ apps:
 
 Only `name` and `port` are needed for an app. If there is a mistake in the file, Homeport goes on with the last good version and tells you the line, in `homeport status` and to the admin on the dashboard.
 
-`files: true` adds [your files](#files), `notes: true` adds [notes](#notes), `code: true` adds [code](#code), `terminal: true` adds [a terminal](#the-terminal), and `computer: true` adds [the computer itself](#computer).
+`files: true` adds [your files](#files), `notes: true` adds [notes](#notes), `code: true` adds [code](#code), `terminal: true` adds [a terminal](#the-terminal), `computer: true` adds [the computer itself](#computer), and `docker: true` adds [Docker](#docker).
 
 `hosts` lists more names this computer may be reached by. Those from Tailscale are known already. Rules of your own for nginx go into `~/homeport/nginx/extra/*.conf`.
 
@@ -246,6 +246,23 @@ A sentence at the top says how this Mac is doing, and names what is wrong when s
 > [!WARNING]
 > The admin can quit programs from here, also from far away. The window is off until you turn it on.
 
+## Docker
+
+```yaml
+docker: true
+```
+
+For those who have Docker on this computer. The containers are listed by project, with their processor, memory and port, and what stopped with a mistake is named at the top.
+
+- **Start, stop, restart and delete** one container or a whole project. A project starts in the order its compose file asks for. Deleting always asks first, and leaves volumes and images alone.
+- **Logs** go on as they are written. You can search them, and fetch earlier lines.
+- **A terminal inside a container**, when it has a shell.
+- **Clean up** shows what nothing uses any more, and how much space it takes: containers that are off, old versions of images, the build cache and networks. Images and volumes are listed too, but are only deleted when you tick them, because what is saved in a volume is lost for good. Only what the list showed is deleted.
+- **Docker itself** can be started, stopped and restarted when it is Docker Desktop. Hold or right-click its icon for this and for Clean up. With another Docker, everything else works.
+
+> [!WARNING]
+> The admin can delete containers, images and volumes from here, also from far away. Whoever can use Docker can do almost anything on this computer. The window is off until you turn it on.
+
 ## Make it yours
 
 <img src="docs/images/settings.jpg" alt="The settings beside the desktop, with a choice of seven backgrounds, over an aurora at night" />
@@ -267,7 +284,7 @@ The settings hold the background and its light, the theme, an accent colour, eig
 
 - Homeport only listens on `127.0.0.1`, so other devices get in through Tailscale alone. Let your apps listen there too, and not on `0.0.0.0`.
 - Everybody who can reach that address in your tailnet can see the dashboard and open the apps. Starting and stopping them needs the admin password. If an app has to be private, it needs a sign-in of its own.
-- Only add apps you trust. They share one address, so the code of an app could use your admin sign-in while you are signed in, and with it your files, your notes, your code, the terminal and the programs that run.
+- Only add apps you trust. They share one address, so the code of an app could use your admin sign-in while you are signed in, and with it your files, your notes, your code, the terminal, the programs that run and Docker.
 
 ## Commands
 
@@ -278,7 +295,7 @@ The settings hold the background and its light, the theme, an accent colour, eig
 | `homeport status` | Shows Homeport, its address and your apps |
 | `homeport open` | Opens the dashboard |
 | `homeport connect` | Sends your Tailscale address to Homeport. Asks before it replaces something. |
-| `homeport password` | Sets the admin, who may start and stop apps and open the files, the notes, the code, the terminal and the computer |
+| `homeport password` | Sets the admin, who may start and stop apps and open the files, the notes, the code, the terminal, the computer and Docker |
 | `homeport app list`, `app start <app>`, `app stop <app>` | Controls your apps, without signing in |
 | `homeport tell <text>` | Shows a message on the dashboard and your devices. `--title` and `--app` are optional. |
 | `homeport logs`, `doctor` | Shows today's log, checks that everything is there |

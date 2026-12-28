@@ -27,7 +27,8 @@ export interface Run {
   said: string | null;
 }
 
-const COLOURS = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+/** What programs write to colour their words. */
+export const COLOURS = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 /** Reads the last words of the usual test programs. */
 export function summaryOf(output: string): string | null {
   const text = output.replace(COLOURS, '').slice(-6000);

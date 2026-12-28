@@ -8,7 +8,7 @@ import { COLORS, SIZES, newScreen, scrollWithFingers } from './screen.ts';
 
 const ask = asker('code');
 export interface Heard { runs: Run[]; lost: boolean; /** The run on the screen. */ on: string | null }
-interface Calls { heard(h: Heard): void; failed(why: string): void; goTo(path: string, line: number, column: number): void }
+interface Calls { heard(h: Heard): void; failed(why: string): void; /** Opens a place in a file that an output speaks of. Without it, none is looked for. */ goTo?(path: string, line: number, column: number): void }
 
 /** What was started on the computer, and a screen that shows what one of them says. */
 export class Runner {
@@ -20,14 +20,17 @@ export class Runner {
   private socket: WebSocket | null = null; private wanted = false; private tries = 0; private timer: ReturnType<typeof setTimeout> | undefined; private hiddenAt = 0;
   private drawn = 0; private opened = false; private readonly stop = new AbortController(); private readonly watch: ResizeObserver;
   private links: { it: IDecoration | IMarker; at: () => string }[] = []; private looked = 0; private soon: ReturnType<typeof setTimeout> | undefined; private readonly known = new Map<string, string | null>();
+  /** The next letter counts as pressed together with Control, for keyboards without that key. */
+  ctrl = false;
+  private readonly address: string;
   /** Said as soon as there is a connection. */
   private waiting: ToTerminal[] = [];
-  constructor(calls: Calls) {
-    this.calls = calls; this.host.className = 'lines';
+  constructor(calls: Calls, address = '/api/code/runs') {
+    this.calls = calls; this.address = address; this.host.className = 'lines';
     const { screen } = this;
     screen.loadAddon(this.fit); screen.loadAddon(new WebLinksAddon((_, address) => window.open(address, '_blank', 'noopener')));
     screen.options.cursorStyle = 'bar'; screen.options.cursorInactiveStyle = 'none';
-    screen.onData((text) => this.send({ do: 'type', text }));
+    screen.onData((text) => this.type(text));
     let late: ReturnType<typeof setTimeout>;
     this.watch = new ResizeObserver(() => { clearTimeout(late); late = setTimeout(() => this.size(), 60); });
     this.watch.observe(this.host);
@@ -36,11 +39,19 @@ export class Runner {
   private set(part: Partial<Heard>) { this.state = { ...this.state, ...part }; this.calls.heard(this.state); }
   private send(m: ToTerminal) { if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(m)); else if (m.do !== 'type' && m.do !== 'drawn' && m.do !== 'size') this.waiting.push(m); }
 
+  type(text: string) {
+    if (this.ctrl) { this.ctrl = false; if (/^[a-z@[\\\]^_ ]$/i.test(text)) text = String.fromCharCode(text.toUpperCase().charCodeAt(0) & 31); }
+    this.send({ do: 'type', text });
+  }
+  arrow(letter: string) { this.type(`\x1b${this.screen.modes.applicationCursorKeysMode ? 'O' : '['}${letter}`); }
+  paste(text: string) { this.screen.paste(text); }
+  focus() { this.screen.focus(); }
+
   begin() { if (this.wanted) return; this.wanted = true; this.connect(); }
   pause() { this.wanted = false; clearTimeout(this.timer); this.socket?.close(); this.socket = null; this.screen.blur(); }
   private connect() {
     clearTimeout(this.timer); this.socket?.close();
-    const socket = (this.socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/code/runs`));
+    const socket = (this.socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${this.address}`));
     let first = true;
     socket.onmessage = (e) => {
       if (socket !== this.socket) return;
@@ -97,7 +108,7 @@ export class Runner {
   private later() { clearTimeout(this.soon); this.soon = setTimeout(() => void this.link(), 160); }
   private async link() {
     const run = this.state.runs.find((r) => r.id === this.state.on); const { active } = this.screen.buffer;
-    if (!run || !this.opened || active.type !== 'normal' || this.links.length > 600) return;
+    if (!run || !this.calls.goTo || !this.opened || active.type !== 'normal' || this.links.length > 600) return;
     const end = active.baseY + active.cursorY;
     let row = Math.max(this.looked, end - 1500);
     while (row > 0 && active.getLine(row)?.isWrapped) row--;
@@ -132,7 +143,7 @@ export class Runner {
         if (!on || seen.has(`${on.line} ${x}`)) continue;
         const mark = this.screen.registerDecoration({ marker: on, x, width: to - x + 1, foregroundColor: '#8ec9ff', layer: 'top' });
         if (!mark) continue;
-        mark.onRender((el) => { if (el.classList.contains('to-file')) return; el.classList.add('to-file'); el.title = `${p.path}:${p.line}`; el.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); }); el.addEventListener('click', (e) => { e.stopPropagation(); this.calls.goTo(path, p.line, p.column); }); });
+        mark.onRender((el) => { if (el.classList.contains('to-file')) return; el.classList.add('to-file'); el.title = `${p.path}:${p.line}`; el.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); }); el.addEventListener('click', (e) => { e.stopPropagation(); this.calls.goTo?.(path, p.line, p.column); }); });
         this.links.push({ it: mark, at: () => `${on.line} ${x}` });
       }
     }

@@ -33,6 +33,9 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | Computer: programs, whose a process is, ports, quitting | `src/server/programs.ts` |
 | Computer: the past, the sentence, staying awake, its API | `src/server/computer.ts` |
 | Computer: its window | `src/web/Computer.tsx` |
+| Docker: finding it, speaking to it, starting and stopping it | `src/server/engine.ts` |
+| Docker: containers, logs, cleaning up, its API | `src/server/docker.ts` |
+| Docker: its window | `src/web/Docker.tsx` |
 | Widgets: what each of them shows, and asking the apps | `src/server/widgets.ts`, `src/shared/widgets.ts` |
 | Widgets: drawing them, choosing them, and which are there | `src/web/Widgets.tsx`, `src/web/Choices.tsx`, `src/web/arrangement.ts` |
 | Widgets: which place each of them gets | `src/web/grid.ts` |
@@ -138,6 +141,15 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 * A listening program is ended by its number and the time it began, because numbers are used again. It gets five seconds to end by itself.
 * Staying awake is `caffeinate -s`, which only counts while there is power, and ends with Homeport.
 * Tests only look at the real computer. They never send a request to quit an app that exists, and only end a server they started.
+
+## Docker
+
+* `engine.ts` speaks to the socket of Docker itself, without a library. It looks for the socket the way the `docker` command does: the environment of the user, the chosen context, then the usual places. Docker on another computer is not used.
+* Starting and stopping Docker is `docker desktop start` and `stop`, so it only works with Docker Desktop.
+* Docker answers `null` for many empty lists. Read them with `?? []`.
+* Cleaning up never uses the prune commands of Docker, except for the build cache. It deletes one thing at a time, and only what the page showed and what still nothing uses, so nothing disappears that was not on the list. Nothing is ever deleted by force.
+* The terminal inside a container is a third process of `terminal-host.ts`. The page can only name a container. The command is always the same.
+* Tests use a pretend Docker, `test/fake-docker.ts`, with a pretend `docker` command. `HOMEPORT_DOCKER` names the command to use. Tests must always set it, so that they never reach a real Docker.
 
 ## Widgets
 

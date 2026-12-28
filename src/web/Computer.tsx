@@ -27,7 +27,7 @@ function useTime() {
 }
 
 /** Asks again and again while somebody is looking. */
-function useAsked<T>(what: string | null, every: number, failed: (error: Failed) => void) {
+export function useAsked<T>(what: string | null, every: number, failed: (error: Failed) => void, from = ask) {
   const [got, setGot] = useState<{ what: string; it: T } | null>(null);
   const fail = useRef(failed);
   fail.current = failed;
@@ -39,7 +39,7 @@ function useAsked<T>(what: string | null, every: number, failed: (error: Failed)
     const go = async () => {
       const mine = ++turn;
       clearTimeout(timer);
-      if (!document.hidden) try { const it = await ask<T>(what); if (mine === turn) setGot({ what, it }); } catch (error) { if (mine === turn) fail.current(error as Failed); }
+      if (!document.hidden) try { const it = await from<T>(what); if (mine === turn) setGot({ what, it }); } catch (error) { if (mine === turn) fail.current(error as Failed); }
       if (mine === turn) timer = setTimeout(() => void go(), every);
     };
     again.current = go;

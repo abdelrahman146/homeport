@@ -508,7 +508,7 @@ button:disabled { cursor: default; }
 .look-for svg { flex: none; width: 1.1rem; }
 .look-for input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; font: inherit; font-size: 1rem; color: var(--ink); outline: none; -webkit-appearance: none; appearance: none; user-select: text; -webkit-user-select: text; }
 .look-for input::placeholder { color: var(--soft); opacity: 1; }
-.look-for input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: 1.1rem; height: 1.1rem; background: var(--soft); -webkit-mask: var(--cross) center / contain no-repeat; mask: var(--cross) center / contain no-repeat; cursor: pointer; }
+:is(.look-for, .in-logs) input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: 1.1rem; height: 1.1rem; background: var(--soft); -webkit-mask: var(--cross) center / contain no-repeat; mask: var(--cross) center / contain no-repeat; cursor: pointer; }
 .look-for:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
 .leafy { display: flex; align-items: center; border-radius: 0.85rem; padding-inline-start: calc(var(--deep) * 1rem); }
 .leafy > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; height: 2.15rem; padding: 0 0 0 0.45rem; text-align: start; font-size: 0.9375rem; border-radius: 0.85rem; }
@@ -928,3 +928,51 @@ form .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; mar
 .splash .letter { font-size: 3.4rem; }
 :root[data-calm] *, :root[data-calm] ::before { transition: none !important; animation: none !important; }
 @media (prefers-reduced-transparency: reduce) { .notes p, dialog { background: #fff7f0; } :root[data-theme='dark'] :is(.notes p, dialog) { background: #221630; } }
+
+/* Docker */
+.docker .mood > div { flex: 1; min-width: 0; }
+.docker .mood { padding-inline-end: 0.8rem; }
+.sweep { flex: none; display: grid; grid-template-columns: auto auto; align-items: center; column-gap: 0.7rem; min-height: 3.1rem; padding: 0.3rem 1.15rem 0.3rem 0.95rem; border-radius: 1.2rem; background: var(--well); text-align: start; line-height: 1.15; }
+.sweep svg { grid-row: 1 / 3; color: var(--mark); } .sweep b { font-weight: 700; } .sweep small { font-weight: 700; font-variant-numeric: tabular-nums; }
+.docker h4 { margin: 0; color: var(--ink); }
+.docker .tool:disabled, .docker button:disabled:not(.main) { opacity: 0.35; cursor: default; }
+.crew + .crew { margin-top: 1rem; }
+.crew-head { display: flex; align-items: center; gap: 0.6rem; min-height: 2.5rem; } .crew-head h4 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .crew-head small { flex: 1; font-weight: 600; } .crew-head .tool { margin-inline-start: 0; }
+.crew-head .tool + .tool { margin-inline-start: -0.6rem; }
+.boxes li { display: flex; align-items: center; min-height: 3.35rem; border-top: 1px solid var(--line); line-height: 1.22; }
+.unit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.8rem; min-height: 3.2rem; text-align: start; border-radius: 0.9rem; } .unit > span { min-width: 0; } button.unit:disabled { opacity: 1 !important; }
+.unit :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .unit b { font-weight: 700; } .unit small { font-weight: 600; }
+.lamp { flex: none; width: 0.65rem; height: 0.65rem; margin-inline-start: 0.2rem; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--soft); opacity: 0.7; }
+[data-state='running'] > .unit .lamp { background: #35b56a; box-shadow: none; opacity: 1; } [data-state='failed'] .lamp { background: #e0a020; box-shadow: none; opacity: 1; } [data-state='failed'] .unit small { color: var(--short); }
+:is([data-state='starting'], [data-state='stopping']) .lamp { animation: glow 0.9s infinite alternate; } @keyframes glow { to { background: var(--mark); box-shadow: none; } }
+.boxes em { flex: 0 0 4.4rem; text-align: end; font-style: normal; font-weight: 700; font-size: 0.9375rem; font-variant-numeric: tabular-nums; } .boxes em + em { flex-basis: 4.9rem; margin-inline-end: 0.5rem; }
+.boxes .door { flex: 0 0 6rem; text-align: start; font-size: 0.9375rem; font-weight: 600; color: var(--soft); } .boxes a.door { line-height: 2.75rem; min-height: 2.75rem; font-weight: 700; color: var(--mark); text-decoration: underline; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+.inner { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.inner-head { flex: none; display: flex; align-items: center; gap: 0.1rem; padding: 0 0.8rem 0.6rem 0.3rem; } .inner-head > div { flex: 1; min-width: 0; padding-inline-start: 0.45rem; } .inner-head h3 { font-size: 1.25rem; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; } .inner-head p { color: var(--soft); font-size: 0.9375rem; } .inner-head [data-failed] { color: var(--short); }
+.docker .views { flex: none; margin: 0 1.2rem 0.6rem 0.9rem; } .docker .views label > span { padding: 0 0.3rem; }
+.logs { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.in-logs { flex: none; display: flex; align-items: center; gap: 0.6rem; margin: 0 1.2rem 0.6rem 0.9rem; padding: 0 0.9rem; height: 2.5rem; border-radius: 1rem; background: var(--well); } .in-logs svg { flex: none; width: 1.15rem; opacity: 0.7; } .docker .in-logs input { flex: 1; min-width: 0; height: 100%; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 1rem; box-shadow: none; outline: none; } .in-logs:focus-within { box-shadow: 0 0 0 2px var(--mark); }
+.print { flex: 1; min-height: 0; overflow: auto; margin: 0 1.2rem 1rem 0.9rem; padding: 0.7rem 0.9rem; border-radius: 1rem; background: rgb(22 14 32 / 0.94); color: #f1eaf5; font: 0.8125rem/1.6 'JetBrains Mono Variable', ui-monospace, Menlo, monospace; user-select: text; -webkit-user-select: text; touch-action: pan-y; overscroll-behavior: contain; }
+:root[data-theme='dark'] .print { background: rgb(0 0 0 / 0.32); }
+.docker .print p { margin: 0; color: inherit; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; } .print time { color: #a897b6; margin-inline-end: 0.9rem; } .docker .print [data-bad] { color: #ffb59a; }
+.lowest { position: absolute; left: 50%; translate: -50% 0; bottom: 1.8rem; display: flex; align-items: center; gap: 0.4rem; min-height: 2.5rem; padding: 0 1rem; border-radius: 1.1rem; background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.resting { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1rem 1.5rem 4rem; } .resting .icon { width: 5.5rem; } .resting > span { display: block; margin-bottom: 1.2rem; } .resting h3 { font-size: 1.65rem; font-weight: 700; letter-spacing: -0.01em; } .resting p { margin: 0.3rem 0 1.4rem; max-width: 24rem; color: var(--soft); text-wrap: balance; }
+.named { margin: 0; padding: 0; list-style: none; font-weight: 700; display: grid; gap: 0.25rem; }
+.ticks { list-style: none; margin: 0 -0.4rem; padding: 0; } .docker .ticks label { display: flex; flex-direction: row; align-items: center; gap: 0.9rem; min-height: 3.6rem; padding: 0.35rem 0.4rem; cursor: pointer; line-height: 1.22; } .ticks li + li { border-top: 1px solid var(--line); }
+.docker .ticks input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; pointer-events: none; } .ticks i { flex: none; width: 1.6rem; height: 1.6rem; border-radius: 0.55rem; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink), transparent 52%); display: grid; place-items: center; } .ticks svg { width: 1.1rem !important; stroke-width: 2.6 !important; opacity: 0; }
+.ticks :checked + i { background: var(--accent); color: var(--on-accent); box-shadow: none; } .ticks :checked + i svg { opacity: 1; } .ticks :focus-visible + i { outline: 3px solid var(--accent); outline-offset: 2px; }
+.ticks span { flex: 1; min-width: 0; } .ticks b { display: block; font-weight: 700; } .ticks small { font-weight: 600; } .ticks strong { color: var(--bad); font-weight: 700; } .ticks em { font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
+.docker .doing:has(.ticks) { width: min(29rem, calc(100vw - 1.5rem)); } .risky .main { background: #b3261e; color: #fff; }
+.in-logs small { font-weight: 700; font-variant-numeric: tabular-nums; } .earlier { display: block; min-height: 2.5rem; margin: 0 auto 0.4rem; padding: 0 1rem; border-radius: 0.9rem; background: rgb(255 255 255 / 0.1); color: inherit; font: 700 0.875rem var(--font), system-ui, sans-serif; }
+.print.shell { position: relative; display: flex; flex-direction: column; overflow: hidden; padding: 0.7rem 0.3rem 0.4rem 0.9rem; user-select: auto; -webkit-user-select: auto; } .shell .says .lines { margin: 0; }
+.closed { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.5rem 0.6rem 0.4rem 0; font: 600 0.9375rem var(--font), system-ui, sans-serif; } .closed button { min-height: 2.5rem; padding: 0 1rem; border-radius: 0.9rem; background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.inner-head a { color: var(--mark); font-weight: 700; text-underline-offset: 0.2em; } .rest { display: block; min-height: 2.4rem; margin: -0.4rem 0 0.4rem 2.9rem; font-weight: 700; font-size: 0.9375rem; color: var(--mark); }
+@media (hover: hover) { button.unit:not(:disabled):hover b { text-decoration: underline; text-underline-offset: 0.2em; text-decoration-thickness: 1px; } .sweep:hover { background: color-mix(in srgb, var(--well), var(--ink) 9%); } }
+@media (max-width: 619px) {
+  .docker .mood { display: grid; grid-template-columns: 2.9rem minmax(0, 1fr) 2.75rem; padding: 0.4rem 0.6rem 1rem 1.25rem; } .docker .mood .tool { grid-area: 1 / 3; } .docker .mood h3 { font-size: 1.35rem; }
+  .sweep { grid-column: 1 / -1; grid-template-columns: auto 1fr auto; margin-inline-end: 0.65rem; } .sweep svg { grid-row: auto; } .sweep small { font-size: 1rem; }
+  .docker .views { margin: 0 1.25rem 0.5rem; } .docker .views label > span { min-height: 2.5rem; }
+  .docker .scrolls { padding-inline-end: 0.6rem; } .boxes li { min-height: 4.1rem; } .unit { min-height: 4rem; } .unit b { font-size: 1.0625rem; }
+  .inner-head { padding: 0.3rem 0.6rem 0.8rem 0.8rem; } .inner-head h3 { font-size: 1.5rem; } .in-logs { margin: 0 1.25rem 0.6rem; height: 2.9rem; } .print { margin: 0 0.6rem 0.6rem; }
+  .docker .of { padding: 0 1rem 0.6rem; font-size: 1.15rem; }
+}

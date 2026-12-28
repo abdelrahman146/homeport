@@ -13,9 +13,13 @@ import { partsOf } from '../shared/widgets.ts';
 import { showsAs } from '../shared/files.ts';
 import { SettingsPanel, Switch } from './Settings.tsx';
 import { Happened, Notice, deviceName, leaveDevice, useNews } from './News.tsx';
+import type { DockerState } from '../shared/docker.ts';
 import type { Told } from '../shared/news.ts';
 import { Widgets } from './Widgets.tsx';
 import { arrange, arrangement, putWidget, takeWidget, useArrangement } from './arrangement.ts';
+import { Whale } from './whale.tsx';
+import type { Wish } from './Docker.tsx';
+import { asker } from './parts.tsx';
 import { chooseDock, dockFor, hide, placed, useDock, useHidden } from './dock.ts';
 import { Desktop, type Model, type Open, type Win, dockRoom, isWindow } from './desktop.ts';
 import { ACCENTS, FONTS, hourCycleOf, settings, useSettings } from './settings.ts';
@@ -85,6 +89,14 @@ const Leaf = () => <span className="icon system dark" aria-hidden="true"><svg vi
 
 const Angles = () => <span className="icon system dark" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round"><path stroke="var(--accent)" d="M30 28L8 50l22 22M70 28l22 22-22 22" /><path stroke="currentColor" d="M58 18L42 82" /></svg></span>;
 
+/** What Docker's icon in the dock offers besides opening it. It asks every time, and shows what was so before meanwhile. */
+let dockerRan = { runs: true, control: true };
+function DockerChoices({ onWish }: { onWish: (wish: Wish) => void }) {
+  const [{ runs, control }, setNow] = useState(dockerRan);
+  useEffect(() => { let gone = false; asker('docker')<{ state: DockerState; control: boolean }>('state').then(({ state, control }) => { dockerRan = { runs: state === 'running', control }; if (!gone) setNow(dockerRan); }, () => {}); return () => { gone = true; }; }, []);
+  const choice = (wish: Wish, name: string) => <button type="button" role="menuitem" onClick={() => onWish(wish)}>{name}</button>;
+  return <>{runs && choice('clean', 'Clean up…')}{control && (runs ? choice('stop', 'Stop Docker…') : choice('start', 'Start Docker'))}</>;
+}
 const Pulse = () => <span className="icon system dark" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none" stroke="var(--accent)" strokeWidth="9.500" strokeLinecap="round" strokeLinejoin="round"><path d="M7 53h19l13-30 21 56 13-26h20" /></svg></span>;
 
 /** The windows that only the admin may open: what they are called, and what is said to anybody else. */
@@ -94,6 +106,7 @@ const WINDOWS: Record<Win, { name: string; icon: () => ReactNode; about: string;
   code: { name: 'Code', icon: Angles, about: 'Code can read, change and run everything on this computer that you can. It is only for the admin.', noPassword: 'Code is only for the admin. Set a password on the computer first: homeport password' },
   terminal: { name: 'Terminal', icon: Prompt, about: 'The terminal can do everything on this computer that you can. It is only for the admin.', noPassword: 'The terminal is only for the admin. Set a password on the computer first: homeport password' },
   computer: { name: 'Computer', icon: Pulse, about: 'How this computer is doing, and what runs on it, is only for the admin.', noPassword: 'This is only for the admin. Set a password on the computer first: homeport password' },
+  docker: { name: 'Docker', icon: Whale, about: 'Docker on this computer is only for the admin.', noPassword: 'Docker is only for the admin. Set a password on the computer first: homeport password' },
 };
 /** The name and picture of what is not an app, by its name in the dock. */
 const own = (id: string) => (id === '@settings' ? { name: 'Settings', icon: Gear } : WINDOWS[id.slice(1) as Win]);
@@ -178,7 +191,7 @@ function useOpen() {
     const [there, next] = [placeNow(), placeOf(what)];
     const deep = (history.state as { deep?: number } | null)?.deep ?? 1;
     // Every folder, note and file is a step of its own, and closing goes back over all of them.
-    if (next && (!there || (['files', 'notes', 'code', 'computer'].includes(there) && next !== there))) history.pushState({ own: true, deep: there ? deep + 1 : 1 }, '', `#${next}`);
+    if (next && (!there || (['files', 'notes', 'code', 'computer', 'docker'].includes(there) && next !== there))) history.pushState({ own: true, deep: there ? deep + 1 : 1 }, '', `#${next}`);
     else if (next && next !== there) history.replaceState(history.state, '', `#${next}`);
     if (!next && there) { if ((history.state as { own?: boolean } | null)?.own) history.go(-deep); else history.replaceState(null, '', location.pathname); }
     setOpen({ what, menuOf, menuIn });
@@ -202,6 +215,8 @@ function App() {
   const [Notes, setNotes] = useState<typeof import('./Notes.tsx').Notes | null>(null);
   const [Code, setCode] = useState<typeof import('./Code.tsx').Code | null>(null);
   const [Computer, setComputer] = useState<typeof import('./Computer.tsx').Computer | null>(null);
+  const [Docker, setDocker] = useState<typeof import('./Docker.tsx').Docker | null>(null);
+  const dockerWish = useRef<Wish | null>(null);
   const noteToOpen = useRef<string | null>(null);
   const codeToOpen = useRef<{ path: string; folder: boolean } | null>(null);
   const folderToOpen = useRef<{ folder: string; file?: string } | null>(null);
@@ -228,13 +243,15 @@ function App() {
   const notes = view?.notes ?? null;
   const code = view?.code ?? null;
   const computer = view?.computer ?? null;
-  const doors = { terminal, files, notes, code, computer };
-  const windows = (['files', 'notes', 'code', 'terminal', 'computer'] as const).filter((win) => doors[win]);
+  const docker = view?.docker ?? null;
+  const doors = { terminal, files, notes, code, computer, docker };
+  const windows = (['files', 'notes', 'code', 'terminal', 'computer', 'docker'] as const).filter((win) => doors[win]);
   useEffect(() => { if (terminal === 'open' && !away) void import('./Terminal.tsx').then((m) => setTerminal(() => m.Terminal), () => {}); }, [terminal, away]);
   useEffect(() => { if (files === 'open' && !away) void import('./Files.tsx').then((m) => setFiles(() => m.Files), () => {}); }, [files, away]);
   useEffect(() => { if (notes === 'open' && !away) void import('./Notes.tsx').then((m) => setNotes(() => m.Notes), () => {}); }, [notes, away]);
   useEffect(() => { if (code === 'open' && !away) void import('./Code.tsx').then((m) => setCode(() => m.Code), () => {}); }, [code, away]);
   useEffect(() => { if (computer === 'open' && !away) void import('./Computer.tsx').then((m) => setComputer(() => m.Computer), () => {}); }, [computer, away]);
+  useEffect(() => { if (docker === 'open' && !away) void import('./Docker.tsx').then((m) => setDocker(() => m.Docker), () => {}); }, [docker, away]);
   const canLogin = view?.canLogin ?? false;
   const askFor = useCallback((win: Win) => { if (canLogin) setSignIn({ about: WINDOWS[win].about, then: win }); else setNote(WINDOWS[win].noPassword); }, [canLogin]);
   // Signed out meanwhile, or the address was opened directly.
@@ -372,6 +389,7 @@ function App() {
               {Notes && notes === 'open' && <Notes open={open === 'notes'} wanted={noteToOpen} onClose={() => show(null)} onSignedOut={signedOut} />}
               {Code && code === 'open' && <Code open={open === 'code'} wanted={codeToOpen} terminal={terminal === 'open'} accent={ACCENTS.find((a) => a.id === chosen.accent)!.color} onTerminal={(folder) => { shellFolder.current = folder; show('terminal'); }} onClose={() => show(null)} onSignedOut={signedOut} />}
               {Computer && computer === 'open' && <Computer open={open === 'computer'} apps={apps} onTerminal={terminal === 'open' ? () => show('terminal') : null} onChanged={signedOut} onClose={() => show(null)} onSignedOut={signedOut} />}
+              {Docker && docker === 'open' && <Docker open={open === 'docker'} wish={dockerWish} accent={ACCENTS.find((a) => a.id === chosen.accent)!.color} onCode={code === 'open' ? (path) => { codeToOpen.current = { path, folder: false }; show('code'); } : null} onClose={() => show(null)} onSignedOut={signedOut} />}
               <nav className="dock" aria-label="Dock" inert={(open === 'settings' && width < 940) || (isWindow(open) && fills())}>
                 {docked.map((id) => {
                   const a = apps.find((app) => app.id === id);
@@ -389,6 +407,7 @@ function App() {
                   {chosenApp.state === 'running' && chosenApp.canStop && <button type="button" role="menuitem" onClick={() => { show(null); void control(chosenApp.id, 'stop'); }}>Stop</button>}
                   {chosenApp.widget && (chosenWidgets.includes(`app:${chosenApp.id}`) ? <button type="button" role="menuitem" onClick={() => { show(null); takeWidget(`app:${chosenApp.id}`); }}>Take its widget away</button> : <button type="button" role="menuitem" onClick={() => { show(null); putWidget(`app:${chosenApp.id}`); }}>Put its widget here</button>)}
                 </> : menuOf && <button type="button" role="menuitem" onClick={() => choose(menuOf)}>Open</button>}
+                {menuOf === '@docker' && docker === 'open' && <DockerChoices onWish={(wish) => { dockerWish.current = wish; show('docker'); }} />}
                 {menuOf && <button type="button" role="menuitem" onClick={() => { show(overApps ? 'apps' : null); dock(menuOf, docked.includes(menuOf) ? null : docked.length); }}>{docked.includes(menuOf) ? 'Remove from dock' : 'Add to dock'}</button>}
                 {menuOf && menuOf !== '@settings' && <button type="button" role="menuitem" onClick={() => { show(overApps ? 'apps' : null); hide(menuOf); setNote(`${chosenApp?.name ?? own(menuOf).name} is hidden. You find it in the ${chosenApp ? 'control centre and the ' : ''}settings.`); }}>Hide</button>}
                 {chosenApp && !view.admin && view.canLogin && <button type="button" role="menuitem" onClick={() => { show(null); setSignIn({ about: 'To start and stop apps on this computer.' }); }}>Sign in…</button>}
@@ -403,7 +422,7 @@ function App() {
                   {!apps.length && <p>{NO_APPS}</p>}
                   {boss && news && <Happened news={news} apps={apps} picture={pictureOf} onNews={setNews} onOpen={openTold} />}
                 </div>
-                {!view.canLogin && !view.admin && <p>To start and stop apps {windows.length > 0 && `and open ${new Intl.ListFormat('en-GB').format(windows.map((win) => ({ files: 'your files', notes: 'your notes', code: 'your code', terminal: 'the terminal', computer: 'the window about this computer' })[win]))} `}from here, set a password on the computer: <code>homeport password</code></p>}
+                {!view.canLogin && !view.admin && <p>To start and stop apps {windows.length > 0 && `and open ${new Intl.ListFormat('en-GB').format(windows.map((win) => ({ files: 'your files', notes: 'your notes', code: 'your code', terminal: 'the terminal', computer: 'the window about this computer', docker: 'Docker' })[win]))} `}from here, set a password on the computer: <code>homeport password</code></p>}
                 <footer>
                   <button type="button" className="quiet" onClick={() => show('settings')}>Settings</button>
                   {view.admin ? <button type="button" className="quiet" onClick={() => void leaveDevice().then(() => send('/api/logout')).then(refresh, refresh)}>Sign out</button> : view.canLogin && <button type="button" className="main" onClick={() => setSignIn({ about: 'To start and stop apps on this computer.' })}>Sign in</button>}

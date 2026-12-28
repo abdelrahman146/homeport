@@ -35,6 +35,8 @@ const configSchema = z.strictObject({
   code: z.boolean().default(false),
   /** How this computer is doing, and quitting what runs on it. */
   computer: z.boolean().default(false),
+  /** Docker on the dashboard: its containers, and Docker itself. */
+  docker: z.boolean().default(false),
   apps: z.record(z.string(), appSchema).nullish().transform((apps) => apps ?? {}),
 }).superRefine((c, ctx) => {
   for (const [id, app] of Object.entries(c.apps)) {

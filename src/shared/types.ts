@@ -23,6 +23,7 @@ export interface View {
   notes: 'open' | 'locked' | null;
   code: 'open' | 'locked' | null;
   computer: 'open' | 'locked' | null;
+  docker: 'open' | 'locked' | null;
   /** Only for the admin: the number of the newest notification for the open dashboard, or 0. */
   news: number;
   apps: AppView[];

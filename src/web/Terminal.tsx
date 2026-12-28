@@ -187,7 +187,7 @@ export function Terminal({ open, accent, folder, onClose }: { open: boolean; acc
 }
 
 /** What the keyboard of a phone does not have. */
-function Keys({ line, ctrl, setCtrl, onPaste, onText }: { line: { current: Line | null }; ctrl: boolean; setCtrl: (on: boolean) => void; onPaste: () => void; onText: () => void }) {
+export function Keys({ line, ctrl, setCtrl, onPaste, onText }: { line: { readonly current: { ctrl: boolean; type(text: string): void; arrow(letter: string): void } | null }; ctrl: boolean; setCtrl: (on: boolean) => void; onPaste: () => void; onText?: () => void }) {
   const again = useRef<ReturnType<typeof setTimeout>>(undefined);
   const hold = (letter: string) => { const go = () => { line.current?.arrow(letter); again.current = setTimeout(go, 70); }; line.current?.arrow(letter); clearTimeout(again.current); again.current = setTimeout(go, 420); };
   const free = () => clearTimeout(again.current);
@@ -203,7 +203,7 @@ function Keys({ line, ctrl, setCtrl, onPaste, onText }: { line: { current: Line 
       {key('Stop, Control C', '^C', type('\x03'))}
       {arrow('Up', '↑', 'A')}{arrow('Down', '↓', 'B')}{arrow('Left', '←', 'D')}{arrow('Right', '→', 'C')}
       {['|', '/', '~', '-'].map((c) => key(c, c, type(c)))}
-      {key('Paste', 'Paste', onPaste)}{key('Select text', 'Select', onText)}
+      {key('Paste', 'Paste', onPaste)}{onText && key('Select text', 'Select', onText)}
     </div>
   );
 }
