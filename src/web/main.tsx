@@ -16,6 +16,7 @@ import { Happened, Notice, deviceName, leaveDevice, useNews } from './News.tsx';
 import type { Told } from '../shared/news.ts';
 import { Widgets } from './Widgets.tsx';
 import { arrange, arrangement, putWidget, takeWidget, useArrangement } from './arrangement.ts';
+import { chooseDock, dockFor, hide, placed, useDock, useHidden } from './dock.ts';
 import { Desktop, type Model, type Open, type Win, dockRoom, isWindow } from './desktop.ts';
 import { ACCENTS, FONTS, hourCycleOf, settings, useSettings } from './settings.ts';
 import { fills } from './window.ts';
@@ -52,8 +53,8 @@ const NO_APPS = 'No apps yet. Add the first one to config.yaml, in the homeport 
 const STATES: Record<AppState, string> = { running: 'Running', stopped: 'Off', starting: 'Starting…', stopping: 'Stopping…' };
 
 const Icon = ({ app }: { app: AppView }) => <span className="icon" aria-hidden="true">{app.icon ? <img src={app.icon} alt="" draggable={false} /> : <span className="letter">{[...app.name][0]?.toUpperCase()}</span>}</span>;
-const Gear = () => <span className="icon system" aria-hidden="true"><svg viewBox="0 0 100 100"><path fill="currentColor" fillRule="evenodd" d="M44 17h12l2.4 9.3 6.8 2.8 8.3-4.9 8.4 8.4-4.9 8.3 2.8 6.8L89 50v0l-9.2 6.3-2.8 6.8 4.9 8.3-8.4 8.4-8.3-4.9-6.8 2.8L56 83H44l-2.4-9.3-6.8-2.8-8.3 4.9-8.4-8.4 4.9-8.3-2.8-6.8L11 50l9.2-6.3 2.8-6.8-4.9-8.3 8.4-8.4 8.3 4.9 6.8-2.8zM50 36a14 14 0 1 0 0 28 14 14 0 0 0 0-28z" /></svg></span>;
-const Grid = () => <span className="icon system" aria-hidden="true"><svg viewBox="0 0 100 100" fill="currentColor">{[26, 50, 74].flatMap((y) => [26, 50, 74].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="7.5" />))}</svg></span>;
+const Gear = () => <span className="icon system dark" aria-hidden="true"><svg viewBox="0 0 100 100"><path fill="var(--accent)" stroke="var(--accent)" strokeWidth="9" strokeLinejoin="round" d="M39.8 22.9L42.1 10.8L57.9 10.8L60.2 22.9L68.4 27.6L80.0 23.5L87.9 37.3L78.6 45.3L78.6 54.7L87.9 62.7L80.0 76.5L68.4 72.4L60.2 77.1L57.9 89.2L42.1 89.2L39.8 77.1L31.6 72.4L20.0 76.5L12.1 62.7L21.4 54.7L21.4 45.3L12.1 37.3L20.0 23.5L31.6 27.6Z" /><circle cx="50" cy="50" r="13.500" fill="#1f1430" /></svg></span>;
+const Grid = () => <span className="icon system dark" aria-hidden="true"><svg viewBox="0 0 100 100" fill="currentColor">{[26, 50, 74].flatMap((y) => [26, 50, 74].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="7.5" />))}</svg></span>;
 
 const Prompt = () => <span className="icon system dark" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round"><path stroke="var(--accent)" d="M20 30l22 20-22 20" /><path stroke="currentColor" d="M54 72h27" /></svg></span>;
 
@@ -94,6 +95,8 @@ const WINDOWS: Record<Win, { name: string; icon: () => ReactNode; about: string;
   terminal: { name: 'Terminal', icon: Prompt, about: 'The terminal can do everything on this computer that you can. It is only for the admin.', noPassword: 'The terminal is only for the admin. Set a password on the computer first: homeport password' },
   computer: { name: 'Computer', icon: Pulse, about: 'How this computer is doing, and what runs on it, is only for the admin.', noPassword: 'This is only for the admin. Set a password on the computer first: homeport password' },
 };
+/** The name and picture of what is not an app, by its name in the dock. */
+const own = (id: string) => (id === '@settings' ? { name: 'Settings', icon: Gear } : WINDOWS[id.slice(1) as Win]);
 const Failure = ({ children }: { children: string }) => <pre role="alert" className="failure" dir="auto">{children}</pre>;
 
 function SignIn({ open, about, onClose, onDone }: { open: boolean; about: string; onClose: () => void; onDone: () => Promise<void> }) {
@@ -163,22 +166,22 @@ const useWidth = () => { const [w, set] = useState(innerWidth); useEffect(() => 
 const placeOf = (what: Open) => (what === 'settings' || isWindow(what) ? what : null);
 const placeNow = () => (location.pathname.startsWith('/apps/') ? null : placeOf(location.hash.slice(1) as Open));
 function useOpen() {
-  const [open, setOpen] = useState<{ what: Open; menuOf: string | null }>(() => ({ what: placeNow(), menuOf: null }));
+  const [open, setOpen] = useState<{ what: Open; menuOf: string | null; menuIn: 'dock' | 'apps' }>(() => ({ what: placeNow(), menuOf: null, menuIn: 'dock' }));
   useEffect(() => {
     // Opened by its address: a step before it, so that closing it leads to the desktop.
     if (placeNow() && !(history.state as { own?: boolean } | null)?.own) { const { hash } = location; history.replaceState(null, '', location.pathname); history.pushState({ own: true, deep: 1 }, '', hash); }
-    const back = () => setOpen((o) => { const what = placeNow(); return what ? { what, menuOf: null } : placeOf(o.what) ? { what: null, menuOf: null } : o; });
+    const back = () => setOpen((o) => { const what = placeNow(); return what ? { ...o, what, menuOf: null } : placeOf(o.what) ? { ...o, what: null, menuOf: null } : o; });
     addEventListener('popstate', back);
     return () => removeEventListener('popstate', back);
   }, []);
-  const show = useCallback((what: Open, menuOf: string | null = null) => {
+  const show = useCallback((what: Open, menuOf: string | null = null, menuIn: 'dock' | 'apps' = 'dock') => {
     const [there, next] = [placeNow(), placeOf(what)];
     const deep = (history.state as { deep?: number } | null)?.deep ?? 1;
     // Every folder, note and file is a step of its own, and closing goes back over all of them.
     if (next && (!there || (['files', 'notes', 'code', 'computer'].includes(there) && next !== there))) history.pushState({ own: true, deep: there ? deep + 1 : 1 }, '', `#${next}`);
     else if (next && next !== there) history.replaceState(history.state, '', `#${next}`);
     if (!next && there) { if ((history.state as { own?: boolean } | null)?.own) history.go(-deep); else history.replaceState(null, '', location.pathname); }
-    setOpen({ what, menuOf });
+    setOpen({ what, menuOf, menuIn });
   }, []);
   return { ...open, show };
 }
@@ -187,7 +190,9 @@ function App() {
   const { view, lost, refresh } = useView();
   const { apps, control } = useApps(view, refresh);
   const chosen = useSettings();
-  const { what: open, menuOf, show } = useOpen();
+  const { what: open, menuOf, menuIn, show } = useOpen();
+  /** The menu of an icon in "All apps" lies over them, and leads back there. */
+  const overApps = open === 'menu' && menuIn === 'apps';
   const [signIn, setSignIn] = useState<{ about: string; then?: Win } | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -208,7 +213,7 @@ function App() {
   const away = /^\/apps\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
 
   useEffect(() => { if (!note) return; const timer = setTimeout(() => setNote(null), 6000); return () => clearTimeout(timer); }, [note]);
-  useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && open && !isWindow(open)) show(null); }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, [open, show]);
+  useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && open && !isWindow(open)) show(overApps ? 'apps' : null); }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, [open, overApps, show]);
   // The keyboard goes into what was opened, and back to where it was afterwards.
   const cameFrom = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -301,10 +306,22 @@ function App() {
     else show('control');
   };
 
-  const latest = useRef({ choose, show });
-  latest.current = { choose, show };
+  // ---------- the dock
+  const chosenDock = useDock();
+  const room = dockRoom(width);
+  const hidden = useHidden();
+  const [shownApps, shownWindows] = [apps.filter((a) => !hidden.includes(a.id)), windows.filter((win) => !hidden.includes(`@${win}`))];
+  const docked = dockFor(chosenDock, shownApps.map((a) => a.id), shownWindows.map((win) => `@${win}`), room);
+  /** Puts it at a place in the dock, or with null takes it out. */
+  const dock = (id: string, at: number | null) => {
+    const next = placed(chosenDock, docked, id, at, room);
+    if (next) chooseDock(next); else setNote('The dock is full on this screen. Take something out of it first.');
+  };
+
+  const latest = useRef({ choose, show, dock });
+  latest.current = { choose, show, dock };
   const starting = apps.filter((a) => a.state === 'starting').map((a) => a.id);
-  const model: Model = { open, menuOf, settings: chosen, starting: new Set(starting), away: Boolean(away && view), leaving, telling };
+  const model: Model = { open, menuOf, overApps, room, settings: chosen, starting: new Set(starting), away: Boolean(away && view), leaving, telling };
   useLayoutEffect(() => {
     const css = document.documentElement.style;
     const font = FONTS.find((f) => f.id === chosen.font)!;
@@ -316,17 +333,11 @@ function App() {
   }, [chosen]);
   useLayoutEffect(() => {
     if (desktop.current) desktop.current.sync(model);
-    else desktop.current = new Desktop(root.current!, canvas.current!, model, { open: (what, of) => latest.current.show(what, of), choose: (id) => latest.current.choose(id), arrange: (ids) => { const shown = [...document.querySelectorAll<HTMLElement>('[data-widget]')].map((el) => el.dataset.widget!); arrange([...ids, ...arrangement().filter((id) => !shown.includes(id))]); } });
+    else desktop.current = new Desktop(root.current!, canvas.current!, model, { open: (what, of, where) => latest.current.show(what, of, where), dock: (id, at) => latest.current.dock(id, at), choose: (id) => latest.current.choose(id), arrange: (ids) => { const shown = [...document.querySelectorAll<HTMLElement>('[data-widget]')].map((el) => el.dataset.widget!); arrange([...ids, ...arrangement().filter((id) => !shown.includes(id))]); } });
   });
   useEffect(() => () => { desktop.current?.end(); desktop.current = null; }, []);
 
   const link = (app: AppView) => ({ href: `/apps/${app.id}/`, draggable: false, 'data-app': app.id, onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); launch(app); } });
-  const slots = dockRoom(width);
-  /** On a phone not all of them fit beside an app. The last ones are then found in "All apps". */
-  const dockedWindows = windows.slice(0, Math.max(4, slots - 2));
-  const own = dockedWindows.length;
-  const docked = apps.slice(0, Math.max(1, slots - 1 - own));
-  const gearFits = docked.length + own + 2 <= slots;
   const chosenApp = apps.find((a) => a.id === menuOf);
   const awayApp = apps.find((a) => a.id === away);
   const name = view?.name ?? '';
@@ -350,11 +361,11 @@ function App() {
           {away ? <AwayCard app={awayApp} view={view} onStart={() => void (awayApp && start(awayApp, false))} onSignIn={() => setSignIn({ about: 'To start and stop apps on this computer.' })} /> : (
             <>
               <Clock />
-              {widgets.length > 0 && <Widgets ids={widgets} apps={apps} on={!isWindow(open) && open !== 'apps'} onShape={() => desktop.current?.collect()} onOpen={openWidget} onSignedOut={signedOut} />}
-              <nav data-part="apps" data-panel className="apps" aria-label="All apps" inert={open !== 'apps'}>
-                {apps.map((a) => <a key={a.id} data-tile {...link(a)}><Icon app={a} /><b dir="auto">{a.name}</b><small>{a.state === 'running' ? '\u00a0' : STATES[a.state]}</small></a>)}
-                {windows.map((win) => { const { name: title, icon: Sign } = WINDOWS[win]; return <button key={win} type="button" data-tile onClick={() => choose(`@${win}`)}><Sign /><b>{title}</b><small>{'\u00a0'}</small></button>; })}
-                <button type="button" data-tile onClick={() => show('settings')}><Gear /><b>Settings</b><small>{'\u00a0'}</small></button>
+              {widgets.length > 0 && <Widgets ids={widgets} apps={apps} on={!isWindow(open) && open !== 'apps' && !overApps} onShape={() => desktop.current?.collect()} onOpen={openWidget} onSignedOut={signedOut} />}
+              <nav data-part="apps" data-panel className="apps" aria-label="All apps" inert={open !== 'apps' && !overApps}>
+                {shownApps.map((a) => <a key={a.id} data-tile={a.id} {...link(a)}><Icon app={a} /><b dir="auto">{a.name}</b><small>{a.state === 'running' ? '\u00a0' : STATES[a.state]}</small></a>)}
+                {shownWindows.map((win) => { const { name: title, icon: Sign } = WINDOWS[win]; return <button key={win} type="button" data-tile={`@${win}`} onClick={() => choose(`@${win}`)}><Sign /><b>{title}</b><small>{'\u00a0'}</small></button>; })}
+                <button type="button" data-tile="@settings" onClick={() => show('settings')}><Gear /><b>Settings</b><small>{'\u00a0'}</small></button>
               </nav>
               {Terminal && terminal === 'open' && <Terminal open={open === 'terminal'} accent={ACCENTS.find((a) => a.id === chosen.accent)!.color} folder={shellFolder} onClose={() => show(null)} />}
               {Files && files === 'open' && <Files open={open === 'files'} wanted={folderToOpen} terminal={terminal === 'open'} onTerminal={(folder) => { shellFolder.current = folder; show('terminal'); }} onNote={notes === 'open' ? (path) => { noteToOpen.current = path; show('notes'); } : null} onCode={code === 'open' ? (path, folder) => { codeToOpen.current = { path, folder }; show('code'); } : null} onClose={() => show(null)} onSignedOut={signedOut} />}
@@ -362,27 +373,32 @@ function App() {
               {Code && code === 'open' && <Code open={open === 'code'} wanted={codeToOpen} terminal={terminal === 'open'} accent={ACCENTS.find((a) => a.id === chosen.accent)!.color} onTerminal={(folder) => { shellFolder.current = folder; show('terminal'); }} onClose={() => show(null)} onSignedOut={signedOut} />}
               {Computer && computer === 'open' && <Computer open={open === 'computer'} apps={apps} onTerminal={terminal === 'open' ? () => show('terminal') : null} onChanged={signedOut} onClose={() => show(null)} onSignedOut={signedOut} />}
               <nav className="dock" aria-label="Dock" inert={(open === 'settings' && width < 940) || (isWindow(open) && fills())}>
-                {docked.map((a) => <a key={a.id} data-dock={a.id} data-name={a.name} data-state={a.state} aria-label={`${a.name}, ${STATES[a.state].toLowerCase()}`} {...link(a)}><Icon app={a} /><u /></a>)}
-                {dockedWindows.map((win) => { const { name: title, icon: Sign } = WINDOWS[win]; return <button key={win} type="button" data-dock={`@${win}`} data-name={title} aria-label={title} aria-expanded={open === win} onClick={() => choose(`@${win}`)}><Sign /></button>; })}
-                {gearFits && <button type="button" data-dock="@settings" data-name="Settings" aria-label="Settings" onClick={() => choose('@settings')}><Gear /></button>}
+                {docked.map((id) => {
+                  const a = apps.find((app) => app.id === id);
+                  if (a) return <a key={id} data-dock={id} data-name={a.name} data-state={a.state} aria-label={`${a.name}, ${STATES[a.state].toLowerCase()}`} {...link(a)}><Icon app={a} /><u /></a>;
+                  const { name: title, icon: Sign } = own(id);
+                  return <button key={id} type="button" data-dock={id} data-name={title} aria-label={title} aria-expanded={`@${open}` === id} onClick={() => choose(id)}><Sign /></button>;
+                })}
                 <button type="button" data-dock="@apps" data-name="All apps" aria-label="All apps" aria-expanded={open === 'apps'} onClick={() => choose('@apps')}><Grid /></button>
               </nav>
               <div data-part="tip" className="tip" aria-hidden="true" />
-              <div data-part="menu" data-panel className="menu" role="menu" aria-label={chosenApp?.name} inert={open !== 'menu'}>
-                {chosenApp && <>
+              <div data-part="menu" data-panel className="menu" role="menu" aria-label={menuOf ? (chosenApp?.name ?? own(menuOf).name) : undefined} inert={open !== 'menu'}>
+                {chosenApp ? <>
                   <button type="button" role="menuitem" onClick={() => { show(null); launch(chosenApp); }}>{chosenApp.state === 'stopped' && chosenApp.canStart ? 'Start and open' : 'Open'}</button>
                   {chosenApp.state === 'stopped' && chosenApp.canStart && <button type="button" role="menuitem" onClick={() => { show(null); void start(chosenApp, false); }}>Start</button>}
                   {chosenApp.state === 'running' && chosenApp.canStop && <button type="button" role="menuitem" onClick={() => { show(null); void control(chosenApp.id, 'stop'); }}>Stop</button>}
                   {chosenApp.widget && (chosenWidgets.includes(`app:${chosenApp.id}`) ? <button type="button" role="menuitem" onClick={() => { show(null); takeWidget(`app:${chosenApp.id}`); }}>Take its widget away</button> : <button type="button" role="menuitem" onClick={() => { show(null); putWidget(`app:${chosenApp.id}`); }}>Put its widget here</button>)}
-                  {!view.admin && view.canLogin && <button type="button" role="menuitem" onClick={() => { show(null); setSignIn({ about: 'To start and stop apps on this computer.' }); }}>Sign in…</button>}
-                </>}
+                </> : menuOf && <button type="button" role="menuitem" onClick={() => choose(menuOf)}>Open</button>}
+                {menuOf && <button type="button" role="menuitem" onClick={() => { show(overApps ? 'apps' : null); dock(menuOf, docked.includes(menuOf) ? null : docked.length); }}>{docked.includes(menuOf) ? 'Remove from dock' : 'Add to dock'}</button>}
+                {menuOf && menuOf !== '@settings' && <button type="button" role="menuitem" onClick={() => { show(overApps ? 'apps' : null); hide(menuOf); setNote(`${chosenApp?.name ?? own(menuOf).name} is hidden. You find it in the ${chosenApp ? 'control centre and the ' : ''}settings.`); }}>Hide</button>}
+                {chosenApp && !view.admin && view.canLogin && <button type="button" role="menuitem" onClick={() => { show(null); setSignIn({ about: 'To start and stop apps on this computer.' }); }}>Sign in…</button>}
               </div>
               <section data-part="control" data-panel className="control" role="dialog" aria-label="Control centre" inert={open !== 'control'}>
                 <div className="rows">
                   {open === 'control' && <div className="told">{notices}</div>}
                   {apps.map((a) => {
                     const up = a.state === 'running' || a.state === 'starting';
-                    return <div key={a.id} className="row" data-app={a.id}><Icon app={a} /><span className="words"><b dir="auto">{a.name}</b><small>{STATES[a.state]}</small></span>{view.admin && <Switch on={up} label={a.name} busy={a.state === 'starting' || a.state === 'stopping'} disabled={up ? !a.canStop : !a.canStart} onChange={() => void (a.state === 'running' ? control(a.id, 'stop') : start(a, false))} />}{a.error && <Failure>{a.error}</Failure>}</div>;
+                    return <div key={a.id} className="row" data-app={a.id}><a className="opens" {...link(a)} data-app={undefined}><Icon app={a} /><span className="words"><b dir="auto">{a.name}</b><small>{STATES[a.state]}{hidden.includes(a.id) && ', hidden'}</small></span></a>{view.admin && <Switch on={up} label={a.name} busy={a.state === 'starting' || a.state === 'stopping'} disabled={up ? !a.canStop : !a.canStart} onChange={() => void (a.state === 'running' ? control(a.id, 'stop') : start(a, false))} />}{a.error && <Failure>{a.error}</Failure>}</div>;
                   })}
                   {!apps.length && <p>{NO_APPS}</p>}
                   {boss && news && <Happened news={news} apps={apps} picture={pictureOf} onNews={setNews} onOpen={openTold} />}
@@ -394,7 +410,7 @@ function App() {
                 </footer>
               </section>
               {boss && <Notice now={telling ? told : null} over={isWindow(open)} picture={pictureOf} onOpen={openTold} onOver={nextNotice} />}
-              <SettingsPanel open={open === 'settings'} terminal={terminal === 'open'} widgets={boss ? { computer: computer === 'open', notes: notes === 'open', files: files === 'open', apps } : null} onClose={() => show(null)} />
+              <SettingsPanel open={open === 'settings'} hidden={hidden.flatMap((id) => { const app = apps.find((a) => a.id === id); return app ? [{ id, name: app.name, picture: <Icon app={app} /> }] : windows.some((win) => `@${win}` === id) ? [{ id, name: own(id).name, picture: own(id).icon() }] : []; })} onOpen={choose} terminal={terminal === 'open'} widgets={boss ? { computer: computer === 'open', notes: notes === 'open', files: files === 'open', apps } : null} onClose={() => show(null)} />
             </>
           )}
         </>

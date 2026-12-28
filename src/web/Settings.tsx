@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { type Offers, WidgetChoices } from './Choices.tsx';
+import { chooseDock, unhide, useDock } from './dock.ts';
 import { Glass } from './glass.ts';
 import { lightAt } from './scene.ts';
 import { ACCENTS, FONTS, HOURS, type Settings as Choices, change, reset, useSettings } from './settings.ts';
@@ -46,8 +47,9 @@ function useThumbnails(light: string, visible: boolean) {
   return box;
 }
 
-export function SettingsPanel({ open, terminal, widgets, onClose }: { open: boolean; terminal: boolean; /** Null for anybody who may not have any. */ widgets: Offers | null; onClose: () => void }) {
+export function SettingsPanel({ open, hidden, terminal, widgets, onOpen, onClose }: { open: boolean; /** What was hidden, and is still there. */ hidden: { id: string; name: string; picture: ReactNode }[]; onOpen: (id: string) => void; terminal: boolean; /** Null for anybody who may not have any. */ widgets: Offers | null; onClose: () => void }) {
   const s = useSettings();
+  const own = useDock() !== null;
   const pictures = useThumbnails(s.light, open);
   const canTilt = matchMedia('(hover: none)').matches && 'DeviceOrientationEvent' in window && 'requestPermission' in window.DeviceOrientationEvent;
   return (
@@ -73,10 +75,12 @@ export function SettingsPanel({ open, terminal, widgets, onClose }: { open: bool
         </Group>
         <Group title="Dock and motion">
           <Pick of="dock" label="Size of the dock" value={s.dock} options={[{ id: 'small', look: 'Small' }, { id: 'medium', look: 'Medium' }, { id: 'large', look: 'Large' }]} />
+          <Row name="What is in it" about="Hold an icon, here or in All apps, to add it, take it out or hide it. Move it to change the order.">{own && <button type="button" className="quiet" onClick={() => chooseDock(null)}>As at first</button>}</Row>
           <Row name="Icons grow when you touch them"><Switch on={s.swell} label="Icons grow when you touch them" onChange={() => change({ swell: !s.swell })} /></Row>
           <Row name="Motion" about="The background moves, and things glide into place."><Switch on={s.motion} label="Motion" onChange={() => change({ motion: !s.motion })} /></Row>
           {canTilt && s.motion && <Row name="Depth when you tilt the phone" about="Your phone asks for permission."><Switch on={s.tilt} label="Depth when you tilt the phone" onChange={() => change({ tilt: !s.tilt })} /></Row>}
         </Group>
+        {hidden.length > 0 && <Group title="Hidden">{hidden.map(({ id, name, picture }) => <div key={id} className="hidden-app"><button type="button" className="opens" aria-label={`Open ${name}`} onClick={() => onOpen(id)}>{picture}<span className="words"><b dir="auto">{name}</b><small>Tap to open</small></span></button><button type="button" className="quiet" onClick={() => unhide(id)}>Show again</button></div>)}</Group>}
         {terminal && <Group title="Terminal"><Pick of="mono" label="Size of the text in the terminal" value={s.mono} options={[{ id: 'small', look: 'Small' }, { id: 'medium', look: 'Medium' }, { id: 'large', look: 'Large' }]} /></Group>}
         <footer><p>These settings are saved on this device only.</p><button type="button" className="quiet" onClick={reset}>Reset all</button></footer>
       </div>

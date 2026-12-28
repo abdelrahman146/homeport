@@ -252,6 +252,12 @@ A sentence at the top says how this Mac is doing, and names what is wrong when s
 
 The settings hold the background and its light, the theme, an accent colour, eight fonts, the clock, the dock and motion. They are saved on each device, so your phone and your laptop can look different.
 
+**The dock.** Until you choose, it fills itself. To decide yourself, hold an icon (or right-click it), in the dock or in "All apps":
+
+- Its menu adds it to the dock, takes it out, or hides it.
+- Keep holding and move it to change the order, to pull it into the dock, or out of it. With a mouse you can drag at once.
+- What is hidden is neither in the dock nor in "All apps". Apps can still be opened, started and stopped in the control centre, and the settings list everything that is hidden.
+
 **Your own logo.** Put a picture into `~/homeport` and name it with `logo:`. It can be an SVG, PNG, JPEG or WebP; an SVG or at least 512 × 512 pixels looks best. It becomes the icon in the browser and on the home screen, and stands with the name of your dashboard on the picture that a chat shows for a link. A finished square tile is used as it is, and a sign on a transparent ground gets a tile to stand on.
 
 - A phone keeps the icon it had when the dashboard was added to the home screen. Remove it and add it again to see the new one.

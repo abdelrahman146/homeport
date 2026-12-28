@@ -8,7 +8,8 @@ export function readArrangement(saved: string | null): string[] {
   try { const all: unknown = JSON.parse(saved ?? 'null'); if (Array.isArray(all)) return [...new Set(all.filter((id): id is string => typeof id === 'string' && partsOf(id) !== null))]; } catch { /* starts anew */ }
   return FIRST;
 }
-function kept<T>(first: T) {
+/** A value that React follows. */
+export function kept<T>(first: T) {
   let now = first;
   const listeners = new Set<() => void>();
   const get = () => now;

@@ -12,8 +12,8 @@ const WINDOWS = ['terminal', 'files', 'notes', 'code', 'computer'] as const;
 export type Win = (typeof WINDOWS)[number];
 export const isWindow = (open: unknown): open is Win => WINDOWS.includes(open as Win);
 export type Open = 'control' | 'apps' | 'settings' | Win | 'menu' | null;
-export interface Model { open: Open; /** Whose menu is open. */ menuOf: string | null; settings: Settings; /** Dock items that hop because their app is starting. */ starting: Set<string>; /** The page of an app that does not answer. */ away: boolean; /** An app is about to fill the screen. */ leaving: boolean; /** Whether a notice hangs from the control centre. */ telling: boolean }
-export interface Calls { open(what: Open, menuOf?: string): void; choose(id: string): void; /** The widgets were put into another order, or one was taken away. */ arrange(ids: string[]): void }
+export interface Model { open: Open; /** Whose menu is open. */ menuOf: string | null; /** The menu belongs to an icon in "All apps", and lies over them. */ overApps: boolean; /** How many icons the dock has room for, beside "All apps". */ room: number; settings: Settings; /** Dock items that hop because their app is starting. */ starting: Set<string>; /** The page of an app that does not answer. */ away: boolean; /** An app is about to fill the screen. */ leaving: boolean; /** Whether a notice hangs from the control centre. */ telling: boolean }
+export interface Calls { open(what: Open, menuOf?: string, menuIn?: 'dock' | 'apps'): void; /** An icon was put at a place in the dock, or taken out. */ dock(id: string, at: number | null): void; choose(id: string): void; /** The widgets were put into another order, or one was taken away. */ arrange(ids: string[]): void }
 
 const PHONE = 620;
 /** Wide enough to put the settings beside the clock and the dock. */
@@ -21,10 +21,14 @@ const WIDE = 940;
 const ICON: Record<string, number> = { small: 46, medium: 57, large: 70 };
 const PAD = 11;
 const gapFor = (width: number) => (width < PHONE ? 12 : 10);
-/** How many icons fit into the dock before they get too small to touch. */
-export const dockRoom = (width: number) => Math.max(2, Math.floor((width - 40 - 2 * PAD + gapFor(width)) / (46 + gapFor(width))));
+/** How many icons fit into the dock beside "All apps" before they get too small to touch. Every phone gets five. */
+export const dockRoom = (width: number) => Math.max(5, Math.floor((width - 40 - 2 * PAD + gapFor(width)) / (46 + gapFor(width))) - 1);
 
-interface Item { id: string; el: HTMLElement; x: number; top: number; swell: Spring; press: Spring; rise: Spring; hopSince: number }
+interface Item { id: string; el: HTMLElement; x: number; top: number; swell: Spring; press: Spring; rise: Spring; /** How far it still is from its place, after the others made room. */ slide: Spring; hopSince: number }
+/** An icon under the finger, on its way into the dock, out of it, or to another place there. */
+interface Grab { id: string; from: 'dock' | 'apps'; pointer: number; x: number; y: number; /** A mouse takes it at once, a finger after a moment. */ ready: boolean; hold: ReturnType<typeof setTimeout> | undefined; lifted: boolean; /** The place in the dock it would get. */ at: number | null; first: number }
+/** The picture that follows the finger. */
+interface Carried { id: string; el: HTMLElement; x: Spring; y: Spring; s: Spring; state: 'held' | 'lands' | 'goes'; /** When it was let go. */ since: number }
 /** Two panels closer than this would melt into one. */
 const NEAR = 12;
 /** A widget. `el` is gone as soon as it was taken away, while its glass still sinks into the dock. */
@@ -40,16 +44,19 @@ export class Desktop {
   private light: Light; private hour: number; private painted = -Infinity; private wallpaper: string; private windowAt = '';
   private began = performance.now(); private last = this.began; private drawn = 0; private handle = 0; private stale = true;
   private pointer = { x: 0, y: 0 }; private tilt = { x: 0, y: 0 }; private tilting = false;
-  private over: number | null = null; private tipOf: Item | null = null; private tipTop = 0; private tipText = ''; private menuItem: Item | null = null;
+  private over: number | null = null; private tipOf: Item | null = null; private tipTop = 0; private tipText = ''; private menuItem: Item | null = null; private menuTile: HTMLElement | null = null;
   private pieces = new Map<string, Piece>(); private order: string[] | null = null; private grid: Grid | null = null; private gridBase = 0; private group = { width: 0, y: 0 };
   private held: { piece: Piece; id: number; x: number; y: number; dx: number; dy: number; lifted: boolean; sinks: boolean; finger: boolean; tested: number; hold: ReturnType<typeof setTimeout> | undefined } | null = null;
   private touch: { x: number; y: number; lastY: number; at: number; speed: number; dock: boolean; finger: boolean; moved: boolean; drag: 'apps' | 'control' | 'shut' | 'none' | null; hold: ReturnType<typeof setTimeout> | undefined } | null = null;
+  private grab: Grab | null = null; private carried: Carried | null = null; private relaid = false;
   /** Phones and tablets show their clock on one colour, so the sky begins with it there. */
   private finger = matchMedia('(pointer: coarse)');
   private swallow = 0; private stop = new AbortController();
   private s = {
     camX: new Spring(0, 26, 10), camY: new Spring(0, 26, 10), dark: new Spring(0, 40, 13), swell: new Spring(0, 260, 30), tip: new Spring(0, 420, 32), tipX: new Spring(0, 520, 40), tipW: new Spring(80, 520, 40),
     menu: new Spring(0, 380, 28), control: new Spring(0, 260, 25), apps: new Spring(0, 210, 27), settings: new Spring(0, 200, 25), terminal: new Spring(0, 230, 27), files: new Spring(0, 230, 27), notes: new Spring(0, 230, 27), code: new Spring(0, 230, 27), computer: new Spring(0, 230, 27), leave: new Spring(0, 160, 24), drop: new Spring(0, 150, 19), spread: new Spring(0, 190, 17), size: new Spring(57, 260, 28),
+    /** What is left of the old size of the dock and its icons after something came or went. */
+    fit: new Spring(0, 300, 28), wide: new Spring(0, 300, 28),
   };
 
   constructor(root: HTMLElement, canvas: HTMLCanvasElement, model: Model, calls: Calls) {
@@ -69,19 +76,24 @@ export class Desktop {
     this.model = model; this.stale = true;
     Spring.calm = !model.settings.motion;
     this.parts = new Map([...this.root.querySelectorAll<HTMLElement>('[data-part]')].map((el) => [el.dataset.part!, el]));
+    const before = this.items;
     this.items = [...this.root.querySelectorAll<HTMLElement>('[data-dock]')].map((el, i) => {
       const id = el.dataset.dock!;
-      const item = this.known.get(id) ?? { id, el, x: this.W / 2, top: this.H, swell: new Spring(1, 420, 34), press: new Spring(1, 600, 26), rise: new Spring(model.settings.motion ? 140 : 0, 130, 17), hopSince: 0 };
+      const item = this.known.get(id) ?? { id, el, x: this.W / 2, top: this.H, swell: new Spring(1, 420, 34), press: new Spring(1, 600, 26), rise: new Spring(model.settings.motion && this.carried?.id !== id ? 140 : 0, 130, 17), slide: new Spring(0, 300, 28), hopSince: 0 };
       item.el = el; el.style.setProperty('--n', String(i));
       if (model.starting.has(id)) item.hopSince ||= performance.now(); else item.hopSince = 0;
       this.known.set(id, item);
       return item;
     });
+    if (before.map((i) => i.id).join('\0') !== this.items.map((i) => i.id).join('\0')) {
+      this.relaid = before.length > 0;
+      for (const item of before) if (!this.items.includes(item)) { this.known.delete(item.id); if (this.carried?.id !== item.id) this.vanish(item); }
+    }
     if (this.tipOf && !this.items.includes(this.tipOf)) this.tipOf = null;
     this.collect();
     this.scrollable();
-    this.s.control.to = model.open === 'control' ? 1 : 0; this.s.apps.to = model.open === 'apps' ? 1 : 0; this.s.settings.to = model.open === 'settings' || model.away ? 1 : 0; for (const win of WINDOWS) this.s[win].to = model.open === win && this.parts.has(win) ? 1 : 0; this.s.menu.to = model.open === 'menu' ? 1 : 0; this.s.leave.to = model.leaving ? 1 : 0;
-    if (model.open === 'menu') { this.menuItem = this.items.find((i) => i.id === model.menuOf) ?? null; this.tipOf = null; this.s.swell.to = 0; }
+    this.s.control.to = model.open === 'control' ? 1 : 0; this.s.apps.to = model.open === 'apps' || model.overApps ? 1 : 0; this.s.settings.to = model.open === 'settings' || model.away ? 1 : 0; for (const win of WINDOWS) this.s[win].to = model.open === win && this.parts.has(win) ? 1 : 0; this.s.menu.to = model.open === 'menu' ? 1 : 0; this.s.leave.to = model.leaving ? 1 : 0;
+    if (model.open === 'menu') { this.menuItem = model.overApps ? null : (this.items.find((i) => i.id === model.menuOf) ?? null); this.menuTile = model.overApps ? this.root.querySelector<HTMLElement>(`[data-tile="${CSS.escape(model.menuOf!)}"]`) : null; this.tipOf = null; this.s.swell.to = 0; }
     this.s.size.to = ICON[model.settings.dock]!;
     this.painted = -Infinity;
     if (model.settings.tilt) this.askTilt();
@@ -170,6 +182,65 @@ export class Desktop {
     this.settle();
     this.calls.arrange(this.order);
   }
+
+  // ---------- changing the dock by hand
+  /** Taken out by its menu: it shrinks where it was. */
+  private vanish(item: Item) {
+    if (Spring.calm || !this.parts.has('menu')) return;
+    const copy = item.el.cloneNode(true) as HTMLElement; copy.removeAttribute('data-dock'); copy.inert = true;
+    this.root.querySelector('.dock')?.append(copy);
+    copy.animate([{ opacity: 1, transform: item.el.style.transform }, { opacity: 0, transform: `${item.el.style.transform} scale(0.3)` }], { duration: 220, easing: 'ease-in', fill: 'both' }).onfinish = () => copy.remove();
+  }
+  private pick() {
+    const grab = this.grab!; const { from, id } = grab;
+    const icon = this.root.querySelector<HTMLElement>(`[data-${from === 'dock' ? 'dock' : 'tile'}="${CSS.escape(id)}"] .icon`);
+    if (!icon) { this.grab = null; return; }
+    grab.lifted = true; grab.first = this.items.findIndex((i) => i.id === id);
+    this.touch = null; this.leaveDock(); for (const item of this.items) item.press.to = 1;
+    if (this.model.open === 'menu') this.calls.open(from === 'apps' ? 'apps' : null);
+    this.carried?.el.remove();
+    const box = icon.getBoundingClientRect(); const el = document.createElement('div');
+    el.className = 'carried'; el.inert = true; el.append(icon.cloneNode(true)); this.root.append(el);
+    this.carried = { id, el, x: new Spring(box.left + box.width / 2, 900, 52), y: new Spring(box.top + box.height / 2, 900, 52), s: new Spring(box.width / 100, 300, 24), state: 'held', since: 0 };
+    this.root.dataset.carrying = '';
+  }
+  private bear(e: PointerEvent) {
+    const grab = this.grab!; const carried = this.carried!;
+    carried.x.to = e.clientX; carried.y.to = e.clientY - (e.pointerType === 'mouse' ? 0 : 26);
+    const others = this.items.filter((i) => i.id !== grab.id).length; // with "All apps", which stays the last one
+    let at: number | null = null;
+    if (this.inDock(e.clientX, e.clientY) && others - 1 < this.model.room) {
+      const step = this.base + gapFor(this.W); const start = this.middle() - (step * (others + 1) - gapFor(this.W)) / 2;
+      at = clamp(Math.floor((e.clientX - start) / step), 0, others - 1);
+    }
+    if (at !== grab.at) { grab.at = at; this.relaid = true; }
+  }
+  private letGo(e: PointerEvent) {
+    const grab = this.grab!; this.grab = null; clearTimeout(grab.hold);
+    if (!grab.lifted) { if (grab.hold !== undefined && grab.ready) this.swallow = performance.now() + 350; return; } // the click after a long press
+    this.swallow = performance.now() + 500; delete this.root.dataset.carrying;
+    const { id, from } = grab; const done = e.type === 'pointerup';
+    const at = done ? grab.at : from === 'dock' ? grab.first : null;
+    Object.assign(this.carried!, { state: at === null ? 'goes' : 'lands', since: performance.now() }); this.relaid = true;
+    if (from === 'dock' && at === grab.first) return;
+    if (at !== null || (done && from === 'dock')) this.calls.dock(id, at);
+    else if (done && this.inDock(e.clientX, e.clientY)) this.calls.dock(id, this.items.length); // says that it is full
+  }
+  /** Whose place in the dock is empty or taken by the gap, while its picture is carried. */
+  private absent = () => (this.grab?.lifted && (this.grab.from === 'dock' || this.grab.at !== null) ? this.grab.id : null);
+  private moveCarried(dt: number, base: number) {
+    const c = this.carried;
+    if (!c) return;
+    const home = c.state === 'lands' ? this.items.find((i) => i.id === c.id) : undefined;
+    if (home) { c.x.to = home.x - home.slide.x + home.slide.to; c.y.to = home.top + base / 2; }
+    c.s.to = c.state === 'goes' ? 0 : ((c.state === 'held' ? 1.18 : 1) * Math.max(base, 46)) / 100;
+    if (home) c.s.to = base / 100;
+    for (const spring of [c.x, c.y, c.s]) spring.step(dt);
+    c.el.style.transform = `translate3d(${c.x.x.toFixed(2)}px,${c.y.x.toFixed(2)}px,0) scale(${Math.max(0, c.s.x).toFixed(4)})`;
+    const there = home ? Math.hypot(c.x.x - c.x.to, c.y.x - c.y.to) < 0.8 && Math.abs(c.s.x - c.s.to) < 0.01 : performance.now() - c.since > 300;
+    if (c.state === 'goes' ? c.s.x < 0.03 : c.state === 'lands' && there) { c.el.remove(); this.carried = null; this.stale = true; }
+  }
+
   /** The old background stays on top for a moment and fades. */
   private fade(next: string) {
     const from = this.glass.canvas;
@@ -194,8 +265,10 @@ export class Desktop {
     on('resize', this.measure);
     const box = new ResizeObserver(this.measure); box.observe(this.root); this.stop.signal.addEventListener('abort', () => box.disconnect());
     on('pointermove', (e) => this.move(e)); on('pointerdown', (e) => this.down(e)); on('pointerup', (e) => this.up(e)); on('pointercancel', (e) => this.up(e));
-    on('click', (e) => { if (performance.now() < this.swallow && (e.target as Element).closest?.('[data-dock], [data-widget]')) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
-    on('contextmenu', (e) => { if ((e.target as Element).closest?.('[data-widget]')) e.preventDefault(); if (!this.inDock(e.clientX, e.clientY) || this.onWindow(e) || this.model.open === 'settings' && this.W < WIDE) return; const item = this.at(e.clientX); e.preventDefault(); if (item && !item.id.startsWith('@')) this.calls.open('menu', item.id); });
+    on('click', (e) => { if (performance.now() < this.swallow && (e.target as Element).closest?.('[data-dock], [data-tile], [data-widget]')) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
+    // Once an icon is held, the page under it must not scroll.
+    document.addEventListener('touchmove', (e) => { if (this.grab?.ready && e.cancelable) e.preventDefault(); }, { passive: false, signal: this.stop.signal });
+    on('contextmenu', (e) => { if ((e.target as Element).closest?.('[data-widget]')) e.preventDefault(); const tile = (e.target as Element).closest?.<HTMLElement>('[data-tile]'); if (tile) { e.preventDefault(); if (!this.grab?.lifted) this.calls.open('menu', tile.dataset.tile!, 'apps'); return; } if (this.grab?.lifted) { e.preventDefault(); return; } if (!this.inDock(e.clientX, e.clientY) || this.onWindow(e) || this.model.open === 'settings' && this.W < WIDE) return; const item = this.at(e.clientX); e.preventDefault(); if (item && item.id !== '@apps') this.calls.open('menu', item.id); });
     document.documentElement.addEventListener('mouseleave', () => { this.leaveDock(); this.pointer = { x: 0, y: 0 }; }, { signal: this.stop.signal });
     this.root.addEventListener('focusin', (e) => { const el = (e.target as Element).closest<HTMLElement>('[data-dock]'); this.tipOf = el?.matches(':focus-visible') ? (this.items.find((i) => i.el === el) ?? null) : null; }, { signal: this.stop.signal });
     this.root.addEventListener('focusout', () => { this.tipOf = null; }, { signal: this.stop.signal });
@@ -207,6 +280,12 @@ export class Desktop {
   private move(e: PointerEvent) {
     const { W, H, model } = this;
     this.pointer = { x: clamp((e.clientX / W - 0.5) * 2, -1, 1), y: clamp((e.clientY / H - 0.5) * 2, -1, 1) };
+    const { grab } = this;
+    if (grab && e.pointerId === grab.pointer) {
+      if (!grab.lifted && Math.hypot(e.clientX - grab.x, e.clientY - grab.y) > 8) { if (grab.ready) this.pick(); else { clearTimeout(grab.hold); this.grab = null; } }
+      if (this.grab?.lifted) { this.bear(e); return; }
+      if (this.grab?.ready && this.model.open === 'menu') return;
+    }
     const { held } = this;
     if (held && e.pointerId === held.id) {
       // A mouse takes a widget at once. A finger holds it for a moment, because it also swipes over the desktop.
@@ -234,19 +313,29 @@ export class Desktop {
     if (this.model.settings.tilt) this.askTilt();
     if (e.button || !e.isPrimary || this.model.leaving || on.closest('dialog, [data-still]')) return;
     const dock = this.inDock(e.clientX, e.clientY) && !on.closest('[data-panel]');
-    if (this.model.open && this.model.open !== 'apps' && !isWindow(this.model.open) && !on.closest('[data-panel], [data-part="toggle"]') && !(dock && this.model.open === 'settings')) { this.calls.open(null); this.swallow = performance.now() + 500; return; }
+    if (this.model.open && this.model.open !== 'apps' && !isWindow(this.model.open) && !on.closest(this.model.overApps ? '[data-part="menu"]' : '[data-panel], [data-part="toggle"]') && !(dock && this.model.open === 'settings')) { this.calls.open(this.model.overApps ? 'apps' : null); this.swallow = performance.now() + 500; return; }
     if (on.closest('[data-panel]') && this.model.open !== 'apps') return;
     const finger = e.pointerType !== 'mouse';
     const name = dock || this.model.open ? undefined : on.closest<HTMLElement>('[data-widget]')?.dataset.widget; const piece = name === undefined ? undefined : this.pieces.get(name);
     if (piece) this.held = { piece, id: e.pointerId, x: e.clientX, y: e.clientY, dx: piece.x.x - e.clientX, dy: piece.y.x - e.clientY, lifted: false, sinks: false, finger, tested: 0, hold: finger ? setTimeout(() => this.lift(), 340) : undefined };
     this.touch = { x: e.clientX, y: e.clientY, lastY: e.clientY, at: e.timeStamp, speed: 0, dock, finger, moved: false, drag: null, hold: undefined };
+    const tile = dock || this.model.open !== 'apps' ? undefined : on.closest<HTMLElement>('[data-tile]')?.dataset.tile;
+    if (tile) this.take(tile, 'apps', e);
     if (!dock) return;
     const item = this.at(e.clientX);
+    if (item.id !== '@apps') this.take(item.id, 'dock', e);
     this.over = e.clientX; item.press.to = 0.88;
-    if (finger) { this.s.swell.to = 1; this.tipOf = item; if (!item.id.startsWith('@')) this.touch.hold = setTimeout(() => { if (!this.touch || this.touch.moved) return; this.touch = null; item.press.to = 1; this.swallow = performance.now() + 1500; this.leaveDock(); this.calls.open('menu', item.id); }, 460); }
+    if (finger) { this.s.swell.to = 1; this.tipOf = item; }
+  }
+  /** A finger that stays opens the menu. One that then moves takes the icon along. */
+  private take(id: string, from: 'dock' | 'apps', e: PointerEvent) {
+    const finger = e.pointerType !== 'mouse';
+    const grab: Grab = (this.grab = { id, from, pointer: e.pointerId, x: e.clientX, y: e.clientY, ready: !finger, lifted: false, at: null, first: 0, hold: undefined });
+    if (finger) grab.hold = setTimeout(() => { if (this.grab !== grab) return; grab.ready = true; this.touch = null; for (const item of this.items) item.press.to = 1; this.leaveDock(); this.calls.open('menu', id, from); }, 460);
   }
   private up(e: PointerEvent) {
     for (const item of this.items) item.press.to = 1;
+    if (this.grab && e.pointerId === this.grab.pointer) this.letGo(e);
     if (this.held && e.pointerId === this.held.id) this.drop(this.held.sinks && e.type === 'pointerup');
     const t = this.touch;
     if (!t) return;
@@ -303,33 +392,54 @@ export class Desktop {
     const tint = (t: number) => Math.min(0.9, t + 0.32 * against);
     const panes: Pane[] = Array.from({ length: 5 }, () => ({ x: 0, y: 0, w: 0, h: 0, round: 0, tint: 0 }));
     const aside = clamp(s.settings.x, 0, 1);
+    /** The menu over "All apps": what lies under it steps back, so that it can be read. */
+    let menuBox: { x: number; y: number; r: number; b: number; k: number } | null = null;
 
     if (this.items.length) {
-      const gap = gapFor(W); const n = this.items.length; const room = W >= WIDE ? W - 434 * aside : W;
-      const base = (this.base = Math.max(30, Math.min(phone ? Math.min(62, s.size.x + 4) : s.size.x, (room - 40 - 2 * PAD - gap * (n - 1)) / n)));
+      const absent = this.absent(); const items = absent ? this.items.filter((i) => i.id !== absent) : this.items; const hole = this.grab?.lifted ? this.grab.at : null;
+      const gap = gapFor(W); const n = items.length + (hole === null ? 0 : 1); const room = W >= WIDE ? W - 434 * aside : W;
+      const should = Math.max(30, Math.min(phone ? Math.min(62, s.size.x + 4) : s.size.x, (room - 40 - 2 * PAD - gap * (n - 1)) / n));
+      if (this.relaid) s.fit.jump(this.base - should);
+      s.fit.to = 0; const base = (this.base = should + s.fit.x);
       const away = Math.max(W < WIDE ? aside : 0, fills() ? clamp(Math.max(...WINDOWS.map((win) => s[win].x)), 0, 1) : 0) * (base + 60);
       let at = middle - (n * base + (n - 1) * gap) / 2; const reach = base * 2.7; const most = settings.swell ? (phone ? 0.42 : 0.6) : 0;
-      for (const item of this.items) { const q = this.over === null ? 9 : Math.abs(this.over - at - base / 2) / reach; at += base + gap; item.swell.to = 1 + most * s.swell.to * (q < 1 ? Math.cos((q * Math.PI) / 2) ** 2 : 0); item.swell.step(dt); item.press.step(dt); }
-      const width = (this.dockWidth = this.items.reduce((sum, i) => sum + base * i.swell.x, 0) + gap * (n - 1)); let x = middle - width / 2; const bottom = H - Math.max(phone ? 20 : 12, this.safe.bottom) - PAD - 5;
-      this.items.forEach((item, i) => {
+      for (const [i, item] of items.entries()) { if (i === hole) at += base + gap; const q = this.over === null ? 9 : Math.abs(this.over - at - base / 2) / reach; at += base + gap; item.swell.to = 1 + most * s.swell.to * (q < 1 ? Math.cos((q * Math.PI) / 2) ** 2 : 0); item.swell.step(dt); item.press.step(dt); }
+      const width = items.reduce((sum, i) => sum + base * i.swell.x, hole === null ? 0 : base) + gap * (n - 1); let x = middle - width / 2;
+      if (this.relaid) s.wide.jump(this.dockWidth - width);
+      s.wide.to = 0; const drawn = (this.dockWidth = width + s.wide.x); const bottom = H - Math.max(phone ? 20 : 12, this.safe.bottom) - PAD - 5;
+      items.forEach((item, i) => {
+        if (i === hole) x += base + gap;
         item.rise.to = age > 0.25 + i * 0.05 ? 0 : item.rise.to; item.rise.step(dt);
-        const w = base * item.swell.x; item.x = x + w / 2; x += w + gap;
+        const w = base * item.swell.x; const place = x + w / 2; x += w + gap;
+        if (this.relaid) item.slide.jump(item.x && item.el.style.transform ? item.x - place : 0);
+        item.slide.to = 0; item.slide.step(dt); item.x = place + item.slide.x;
         const p = item.hopSince && !calm ? ((now - item.hopSince) / 640) % 1 : 0; const hop = -4 * p * (1 - p) * 30;
         item.top = bottom - w + hop;
         item.el.style.transform = `translate3d(${item.x.toFixed(2)}px,${(bottom + hop + item.rise.x + away).toFixed(2)}px,0) scale(${((item.swell.x * item.press.x * base) / 100).toFixed(4)})`;
       });
-      panes[0] = { x: middle - width / 2 - PAD, y: bottom - base - PAD + this.items[0]!.rise.x + away, w: width + 2 * PAD, h: base + 2 * PAD + 5, round: Math.min(30, base * 0.24 + PAD + 3), tint: lerp(0.13, 0.22, s.dark.x) + 0.12 * against * s.dark.x };
+      this.relaid = false;
+      this.moveCarried(dt, base);
+      for (const item of this.items) item.el.style.opacity = item.id === absent || (this.carried?.state === 'lands' && this.carried.id === item.id) ? '0' : '';
+      panes[0] = { x: middle - drawn / 2 - PAD, y: bottom - base - PAD + this.items.at(-1)!.rise.x + away, w: drawn + 2 * PAD, h: base + 2 * PAD + 5, round: Math.min(30, base * 0.24 + PAD + 3), tint: lerp(0.13, 0.22, s.dark.x) + 0.12 * against * s.dark.x };
 
-      const tip = this.parts.get('tip'); const shown = this.tipOf && !this.touch?.drag && model.open !== 'apps' && !isWindow(model.open) ? this.tipOf : null;
+      const tip = this.parts.get('tip'); const out = this.grab?.lifted && this.grab.from === 'dock' && this.grab.at === null && this.carried ? { name: 'Remove', x: this.carried.x.x, top: this.carried.y.x - base * 0.6 } : null;
+      const shown = out ?? (this.tipOf && !this.touch?.drag && model.open !== 'apps' && !isWindow(model.open) && !this.grab?.lifted ? { name: this.tipOf.el.dataset.name ?? '', x: this.tipOf.x, top: this.tipOf.top } : null);
       s.tip.to = shown ? 1 : 0;
       if (tip) {
-        if (shown) { const name = shown.el.dataset.name ?? ''; if (name !== this.tipText) { this.tipText = tip.textContent = name; s.tipW.to = tip.offsetWidth; } if (s.tip.x < 0.05) { s.tipX.jump(shown.x); s.tipW.jump(tip.offsetWidth); } s.tipX.to = shown.x; this.tipTop = shown.top; }
+        if (shown) { const { name } = shown; if (name !== this.tipText) { this.tipText = tip.textContent = name; s.tipW.to = tip.offsetWidth; } if (s.tip.x < 0.05) { s.tipX.jump(shown.x); s.tipW.jump(tip.offsetWidth); } s.tipX.to = shown.x; this.tipTop = shown.top; }
         const k = clamp(s.tip.x, 0, 1.2); const c = clamp(s.tipX.x, s.tipW.x / 2 + 8, W - s.tipW.x / 2 - 8); const y = this.tipTop - 14 - 34 * k + (1 - k) * 26; const w = s.tipW.x * (0.35 + 0.65 * k);
         if (k > 0.04) panes[1] = { x: c - w / 2, y, w, h: 34 * k, round: 17, tint: tint(0.55) };
         put(tip, `translate3d(calc(${c.toFixed(1)}px - 50%),${y.toFixed(1)}px,0)`, clamp(k * 1.6 - 0.6, 0, 1));
       }
       const menu = this.parts.get('menu');
-      if (menu && this.menuItem) {
+      if (menu && this.menuTile) {
+        // Beside its icon: above it, or below when there is no room.
+        const k = clamp(s.menu.x, 0, 1.12); const icon = this.menuTile.querySelector('.icon')!.getBoundingClientRect(); const [w0, h0] = [menu.offsetWidth, menu.offsetHeight];
+        const own = icon.left + icon.width / 2; const c = clamp(own, w0 / 2 + 10, W - w0 / 2 - 10); const above = icon.top - h0 - 14 > this.safe.top + 46; const [w, h] = [w0 * (0.3 + 0.7 * k), h0 * k]; const y = above ? icon.top - 14 - h : this.menuTile.getBoundingClientRect().bottom + 8;
+        if (k > 0.04) panes[2] = { x: lerp(own, c, k) - w / 2, y, w, h, round: 24, tint: tint(0.55) };
+        put(menu, `translate3d(calc(${c.toFixed(1)}px - 50%),${y.toFixed(1)}px,0) scale(${(0.8 + 0.2 * k).toFixed(3)})`, clamp(k * 2 - 1, 0, 1));
+        menuBox = { x: c - w0 / 2, y: above ? icon.top - 14 - h0 : y, r: c + w0 / 2, b: above ? icon.top - 14 : y + h0, k: clamp(k, 0, 1) };
+      } else if (menu && this.menuItem) {
         const k = clamp(s.menu.x, 0, 1.12); const [w0, h0] = [menu.offsetWidth, menu.offsetHeight]; const c = clamp(this.menuItem.x, w0 / 2 + 10, W - w0 / 2 - 10); const [w, h] = [w0 * (0.3 + 0.7 * k), h0 * k]; const y = bottom - base - PAD - 18 - h + (1 - k) * 44;
         if (k > 0.04) panes[2] = { x: lerp(this.menuItem.x, c, k) - w / 2, y, w, h, round: 24, tint: tint(0.55) };
         put(menu, `translate3d(calc(${c.toFixed(1)}px - 50%),${y.toFixed(1)}px,0) scale(${(0.8 + 0.2 * k).toFixed(3)})`, clamp(k * 2 - 1, 0, 1));
@@ -393,14 +503,14 @@ export class Desktop {
     if (apps) {
       const k = clamp(s.apps.x, 0, 1.08);
       put(apps, '', clamp(k * 1.5 - 0.35, 0, 1));
-      if (k > 0.01) [...apps.querySelectorAll<HTMLElement>('[data-tile]')].forEach((tile, i) => { const q = clamp(k * 1.25 - Math.min(i, 10) * 0.03, 0, 1.08); tile.style.transform = `translate3d(${(cx * 5).toFixed(1)}px,${((1 - q) * 90 + cy * 4).toFixed(1)}px,0) scale(${(0.7 + 0.3 * q).toFixed(3)})`; });
+      if (k > 0.01) [...apps.querySelectorAll<HTMLElement>('[data-tile]')].forEach((tile, i) => { const q = clamp(k * 1.25 - Math.min(i, 10) * 0.03, 0, 1.08); if (menuBox) { const r = tile.getBoundingClientRect(); const { x, y, r: right, b, k: seen } = menuBox; tile.style.opacity = tile === this.menuTile ? '' : (1 - seen * (r.left < right && r.right > x && r.top < b && r.bottom > y ? 1 : 0.55)).toFixed(3); } else tile.style.opacity = ''; tile.style.transform = `translate3d(${(cx * 5).toFixed(1)}px,${((1 - q) * 90 + cy * 4).toFixed(1)}px,0) scale(${(0.7 + 0.3 * q).toFixed(3)})`; });
     }
     this.placeWidgets(now, dt, panes, tint(0.6), middle, aside);
     const clock = this.parts.get('clock'); const enter = calm ? 0 : Math.exp(-age * 3.2);
     if (clock) put(clock, `translate3d(${(cx * 9 + middle - W / 2).toFixed(2)}px,${(cy * 6 - calmness * 60 - enter * 26).toFixed(2)}px,0) scale(${(1 - calmness * 0.12 - covered * 0.05 + enter * 0.05).toFixed(4)})`, clamp((1 - calmness * 1.4) * (1 - covered * 1.3) * (1 - enter), 0, 1));
 
     // The background moves slowly: while nothing else does, half the frames are enough, and none when it stands still.
-    const moving = turning || Object.values(s).some((x) => x.moving) || [...this.pieces.values()].some((p) => p.x.moving || p.y.moving || p.s.moving) || this.items.some((i) => i.swell.moving || i.rise.moving || i.press.moving);
+    const moving = turning || Object.values(s).some((x) => x.moving) || [...this.pieces.values()].some((p) => p.x.moving || p.y.moving || p.s.moving) || this.carried !== null || this.items.some((i) => i.slide.moving || i.swell.moving || i.rise.moving || i.press.moving);
     if (!moving && !this.stale && (calm || now - this.drawn < 30)) return;
     if (model.leaving && s.leave.x > 0.97) return;
     this.stale = false; this.panes = panes;
@@ -417,6 +527,7 @@ export class Desktop {
       const [w, h] = [el.offsetWidth, el.offsetHeight]; const x = part === 'control' ? W - w - 10 : part === 'notice' ? (W < PHONE ? (W - w) / 2 : W - w - 16) : part === 'menu' ? clamp((this.menuItem?.x ?? 0) - w / 2, 10, W - w - 10) : (W - w) / 2; const y = part === 'control' ? 48 + this.safe.top : part === 'notice' ? 54 + this.safe.top : part === 'menu' ? this.dockTop() - 18 - h : H - h - 8;
       return [{ x: x - NEAR, y: y - NEAR, r: x + w + NEAR, b: y + h + NEAR, k: clamp(k, 0, 1) }];
     });
+    if (this.grab?.lifted && this.carried && s.tip.x > 0.01) covers.push({ x: this.carried.x.x - 60, y: this.carried.y.x - this.base * 0.6 - 60, r: this.carried.x.x + 60, b: this.carried.y.x + this.base * 0.6, k: clamp(s.tip.x, 0, 1) }); // so that "Remove" can be read
     const shut = clamp(1 - 1.4 * Math.max(s.apps.x, s.leave.x, ...WINDOWS.map((win) => s[win].x)), 0, 1);
     const fit = this.group.width ? lerp(1, Math.min(1, (W - 434 - 40) / this.group.width), W >= WIDE ? aside : 0) : 1;
     for (const p of this.pieces.values()) {

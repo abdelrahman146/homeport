@@ -44,6 +44,7 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | Icons and the picture for links, drawn from the logo | `src/server/logo.ts`, `src/server/draw.ts`, `assets` |
 | The desktop: where everything is, gestures, motion | `src/web/desktop.ts`, `src/web/motion.ts` |
 | What is on it: dock, control centre, all apps, sign-in | `src/web/main.tsx` |
+| What is in the dock, and what is hidden | `src/web/dock.ts` |
 | Glass and backgrounds, drawn with WebGL | `src/web/glass.ts`, `src/web/wallpapers.ts` |
 | The light through the day | `src/web/scene.ts` |
 | Settings of the look, kept in the browser of each device | `src/web/settings.ts`, `src/web/Settings.tsx` |
