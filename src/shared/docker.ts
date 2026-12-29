@@ -26,6 +26,20 @@ export const SAFE: readonly Waste[] = ['containers', 'leftovers', 'cache', 'netw
 export type Heaps = Record<Waste, { bytes: number; items: { id: string; name: string; bytes: number }[] }>;
 export interface Cleaned { bytes: number; /** What is used again by now, or could not be deleted. */ kept: string[] }
 
+/** Images and volumes, and what is on its way here. */
+export interface Image { id: string; /** Without its version. Empty for one that has no name at all. */ name: string; /** Its versions. Empty for an old one that was replaced. */ tag: string; bytes: number; /** The containers that use it. */ users: string[] }
+export interface Volume { name: string; /** Null until it was measured. */ bytes: number | null; users: string[] }
+export interface Download { name: string; step: 'waiting' | 'downloading' | 'unpacking'; done: number; /** Zero until Docker knows how much it is. */ total: number; /** How far it is, from 0 to 1. It never goes back. */ part: number; problem: string | null }
+export interface Stock { images: Image[]; volumes: Volume[]; downloads: Download[] }
+
+export interface Port { here: number; inside: number; kind: 'tcp' | 'udp' }
+/** What an image says it needs, with answers that would work. */
+export interface About { name: string; ports: Port[]; /** The folders inside in which it keeps what has to last. */ keeps: string[] }
+/** A container that somebody wants to have. `near` is one that only this computer can reach. */
+export interface Order { image: string; name: string; ports: Port[]; near: boolean; keeps: { volume: string; inside: string }[]; folder: string; to: string; settings: string; always: boolean }
+/** What the volume of a container is called, unless somebody says otherwise. */
+export const volumeOf = (name: string, inside: string, all: string[]) => `${name}-${all.length > 1 ? inside.split('/').filter(Boolean).at(-1) : 'data'}`;
+
 export interface LogLine { /** As Docker writes it, to the billionth of a second. */ at: string; text: string; bad?: true }
 const BAD = /\b(ERROR|FATAL|PANIC|CRITICAL|Traceback)\b|\b\w*(Error|Exception)\b|^\W*(error|fatal|panic)\b|\blevel"?\s*[=:]\s*"?(error|fatal|panic|critical)\b/;
 /** Many programs write everything to the output for mistakes, so only the words themselves say whether it is one. */

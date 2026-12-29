@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import type { Run } from '../src/shared/code.ts';
-import { type Cleaned, type Heaps, type LogLine, type Look, WASTES, isBad } from '../src/shared/docker.ts';
+import { type About, type Cleaned, type Heaps, type LogLine, type Look, type Order, type Stock, WASTES, isBad, volumeOf } from '../src/shared/docker.ts';
 import type { FromTerminal } from '../src/shared/terminal.ts';
 import { FakeDocker, box, picture } from './fake-docker.ts';
 import { freePort, freshHome, until } from './helpers.ts';
@@ -17,8 +17,10 @@ const fake = new FakeDocker(path.join(home, 'd'));
 process.env.HOMEPORT_DOCKER = fake.cli;
 const { hashPassword } = await import('../src/server/access.ts');
 const { ensureHome, paths } = await import('../src/server/paths.ts');
-const { dockerApi, inOrder, linesOf, plain } = await import('../src/server/docker.ts');
-const { Refused } = await import('../src/server/engine.ts');
+const { dockerApi, inOrder, linesOf } = await import('../src/server/docker.ts');
+const { Refused, plain } = await import('../src/server/engine.ts');
+const { leftOfDocker, processesIn } = await import('../src/server/programs.ts');
+const { imageNamed, settingsFrom } = await import('../src/server/stock.ts');
 const root = path.join(import.meta.dirname, '..');
 const MB = 1e6;
 
@@ -46,6 +48,7 @@ beforeEach(() => {
   fake.volumes = [{ name: 'shop_data', size: 800 * MB }, { name: 'old_data', size: 300 * MB }];
   fake.networks = [{ id: 'n1', name: 'shop_default', labels: { 'com.docker.compose.project': 'shop' } }, { id: 'n2', name: 'left_default' }, { id: 'n3', name: 'jobs' }];
   fake.cache = [{ size: 30 * MB }, { size: 10 * MB }, { size: 5 * MB, used: true }];
+  fake.afar = {};
   fake.keep();
 });
 afterAll(async () => { site.close(); await fake.quit(); fs.rmSync(home, { recursive: true, force: true }); });
@@ -187,6 +190,132 @@ describe('cleaning up', () => {
   });
 });
 
+describe('images and volumes', () => {
+  const stock = () => get<Stock>('stock');
+  const byName = (s: Stock, name: string) => s.images.find((i) => i.name === name)!;
+  it('are listed with their size and what uses them', async () => {
+    fake.pictures.push(picture('old', [], 5 * MB, { from: 'node' }), picture('far', ['localhost:5000/team/tool:2', 'other:1'], MB));
+    await get('waste?new');
+    const s = await stock();
+    expect(s.images.map((i) => [i.name, i.tag])).toEqual([['api', '1'], ['localhost:5000/team/tool', '2, other:1'], ['node', '22, latest'], ['node', ''], ['postgres', '18'], ['python', '3'], ['web', '1'], ['', '']]);
+    expect(byName(s, 'python')).toMatchObject({ bytes: 900 * MB, users: ['import', 'old-job'] });
+    expect(byName(s, 'node').users).toEqual([]);
+    expect(s.volumes).toEqual([{ name: 'old_data', bytes: 300 * MB, users: [] }, { name: 'shop_data', bytes: 800 * MB, users: ['shop-db-1'] }]);
+    fake.volumes = [{ name: 'brand_new', size: 1 }];
+    expect((await stock()).volumes).toEqual([{ name: 'brand_new', bytes: null, users: [] }]);
+  });
+  it('are deleted when nothing uses them, and only then', async () => {
+    const s = await stock();
+    await post({ what: 'delete-image', id: byName(s, 'node').id });
+    await post({ what: 'delete-volume', name: 'old_data' });
+    expect(fake.pictures.map((p) => p.tags[0])).toEqual(['web:1', 'api:1', 'postgres:18', 'python:3', undefined]);
+    expect(fake.volumes.map((v) => v.name)).toEqual(['shop_data']);
+    fake.asked = []; fake.pictures[3]!.tags.push('python:latest');
+    await expect(post({ what: 'delete-image', id: byName(s, 'python').id })).rejects.toThrow('409 import, old-job still use it.');
+    await expect(post({ what: 'delete-volume', name: 'shop_data' })).rejects.toThrow('409 shop-db-1 still uses it.');
+    expect(fake.asked).toEqual([]);
+    fake.pictures.push(picture('base', ['base:1'], MB, { under: true }));
+    await expect(post({ what: 'delete-image', id: fake.pictures.at(-1)!.id })).rejects.toThrow('409 Other images are built on it. Delete those first.');
+    for (const bad of [{ what: 'delete-image', id: '../volumes/shop_data' }, { what: 'delete-image' }, { what: 'delete-volume' }, { what: 'download', name: 7 }]) await expect(post(bad)).rejects.toThrow('400');
+  });
+});
+
+describe('downloading an image', () => {
+  const stock = () => get<Stock>('stock');
+  it('takes a name, a command or the address of its page', () => {
+    const digest = `ghcr.io/owner/tool@sha256:${'a'.repeat(64)}`;
+    for (const [text, name] of [['nginx', 'nginx:latest'], [' redis:8-alpine ', 'redis:8-alpine'], ['docker pull postgres:18', 'postgres:18'], ['https://hub.docker.com/_/node', 'node:latest'], ['hub.docker.com/r/some/thing/tags?page=1', 'some/thing:latest'], ['localhost:5000/web', 'localhost:5000/web:latest'], ['https://ghcr.io/a/b__c:1', 'ghcr.io/a/b__c:1'], [digest, digest]] as const) expect(imageNamed(text), text).toBe(name);
+    for (const text of ['', 'two words', 'Nginx', 'nginx:', '../etc', 'a&tag=b', '-x', 'a//b']) expect(() => imageNamed(text), text).toThrow('not the name of an image');
+  });
+  it('shows how far it is, and the image when it is there', async () => {
+    fake.slow = 300; fake.afar = { 'nginx:latest': { layers: [40 * MB, 60 * MB], ports: ['80/tcp'] } };
+    await post({ what: 'download', name: 'nginx' });
+    await expect(post({ what: 'download', name: 'nginx:latest' })).rejects.toThrow('409 nginx:latest is on its way already.');
+    const seen: Stock['downloads'] = [];
+    await until(async () => { const [d] = (await stock()).downloads; if (d) seen.push(d); return !d; }, 'the image', 12_000);
+    expect(seen.every((d) => d.name === 'nginx:latest' && d.problem === null && (!d.total || d.done <= d.total) && d.part <= 1)).toBe(true);
+    expect(seen.map((d) => d.part)).toEqual(seen.map((d) => d.part).toSorted((a, b) => a - b));
+    expect(new Set(seen.map((d) => d.step))).toEqual(new Set(['waiting', 'downloading', 'unpacking'].slice(seen[0]!.step === 'waiting' ? 0 : 1)));
+    expect(seen.at(-1)).toMatchObject({ done: 100 * MB, total: 100 * MB, part: 1, step: 'unpacking' });
+    expect(seen.some((d) => d.done > 0 && d.total === 0)).toBe(true); // the size of the second part is not known yet
+    expect(seen.some((d) => d.done > 0 && d.done < d.total)).toBe(true);
+    expect((await stock()).images.find((i) => i.name === 'nginx')).toMatchObject({ tag: 'latest', users: [] });
+  });
+  it('can be stopped, and leaves nothing', async () => {
+    fake.slow = 400; fake.afar = { 'big:1': { layers: [900 * MB, 900 * MB] } };
+    await post({ what: 'download', name: 'big:1' });
+    expect((await stock()).downloads).toHaveLength(1);
+    await post({ what: 'forget', name: 'big:1' });
+    expect((await stock()).downloads).toEqual([]);
+    await until(() => fake.asked.includes('big:1 was given up'), 'Docker to stop as well');
+    expect(fake.pictures.some((p) => p.tags.includes('big:1'))).toBe(false);
+  });
+  it('says at once what cannot work, and later what broke on the way', async () => {
+    const no = (error: string, status = 500) => ({ layers: [], error, status });
+    fake.afar = { 'a:9': no('failed to resolve reference "docker.io/library/a:9": docker.io/library/a:9: not found', 404), 'b:1': no('no matching manifest for linux/arm64/v8 in the manifest list entries: no match for platform in manifest'), 'c:1': no('toomanyrequests: You have reached your unauthenticated pull rate limit.'), 'd:1': no('Get "https://registry-1.docker.io/v2/": dial tcp: lookup registry-1.docker.io: no such host'), 'e:1': { layers: [MB], error: 'unexpected EOF' } };
+    for (const [name, why] of [['nobody/nothing', 'There is no nobody/nothing that everybody can download.'], ['a:9', 'There is no version 9 of a.'], ['b:1', 'There is no b:1 for this kind of computer.'], ['c:1', 'Docker Hub allows no more downloads for now.'], ['d:1', 'cannot be reached']]) await expect(post({ what: 'download', name }), name).rejects.toThrow(why);
+    expect((await stock()).downloads).toEqual([]);
+    fake.slow = 100;
+    await post({ what: 'download', name: 'e:1' });
+    await until(async () => (await stock()).downloads[0]?.problem != null, 'the problem');
+    expect((await stock()).downloads[0]).toMatchObject({ name: 'e:1', problem: 'Unexpected EOF.' });
+    await post({ what: 'forget', name: 'e:1' });
+    expect((await stock()).downloads).toEqual([]);
+  });
+});
+
+describe('running an image', () => {
+  const idOf = (tag: string) => fake.pictures.find((p) => p.tags.includes(tag))!.id;
+  const order = (image: string, more: Partial<Order> = {}) => ({ what: 'run', image: idOf(image), name: 'new-one', ports: [], near: true, keeps: [], folder: '', to: '', settings: '', always: false, ...more });
+  const made = () => fake.boxes.at(-1)!;
+  it('starts with answers that would work', async () => {
+    fake.pictures.push(picture('db', ['ghcr.io/team/db:2'], MB, { ports: ['5433/tcp', '53/udp', `${sitePort}/tcp`, '7000-7005/tcp'], keeps: ['/data', '/backup'] }), picture('x', ['x:1'], MB));
+    fake.boxes.push(box('db'));
+    const a = await get<About>(`image?id=${idOf('ghcr.io/team/db:2')}`);
+    expect(a).toMatchObject({ name: 'db-2', keeps: ['/backup', '/data'] });
+    expect(a.ports.map((p) => [p.inside, p.kind])).toEqual([[53, 'udp'], [5433, 'tcp'], [sitePort, 'tcp']].sort((x, y) => Number(x[0]) - Number(y[0])));
+    expect(a.ports.find((p) => p.inside === 53)!.here).toBeGreaterThanOrEqual(8053);
+    expect(a.ports.find((p) => p.inside === 5433)!.here).toBeGreaterThan(5433); // the database of the shop has it
+    expect(a.ports.find((p) => p.inside === sitePort)!.here).not.toBe(sitePort); // something else answers there
+    expect(await get<About>(`image?id=${idOf('x:1')}`)).toEqual({ name: 'x-1', ports: [], keeps: [] });
+    expect([volumeOf('db', '/data', ['/data']), volumeOf('db', '/var/lib/x/', ['/a', '/var/lib/x/'])]).toEqual(['db-data', 'db-x']);
+    await expect(get('image?id=node')).rejects.toThrow('400');
+  });
+  it('makes a container with everything that was asked for', async () => {
+    const { id } = await post<{ id: string }>(order('node:22', { name: 'site', ports: [{ here: 8123, inside: 80, kind: 'tcp' }, { here: 8053, inside: 53, kind: 'udp' }], keeps: [{ volume: 'site-data', inside: '/data' }], folder: home, to: '/code/', settings: '# mine\nexport A=1\n\nB=two words = fine\n', always: true }));
+    expect(made()).toMatchObject({ id, name: 'site', image: 'node:22', state: 'running', volumes: ['site-data'] });
+    expect(made().made).toMatchObject({ Env: ['A=1', 'B=two words = fine'], OpenStdin: false, ExposedPorts: { '80/tcp': {}, '53/udp': {} }, HostConfig: { PortBindings: { '80/tcp': [{ HostIp: '127.0.0.1', HostPort: '8123' }], '53/udp': [{ HostIp: '127.0.0.1', HostPort: '8053' }] }, RestartPolicy: { Name: 'unless-stopped' }, Mounts: [{ Type: 'volume', Source: 'site-data', Target: '/data' }, { Type: 'bind', Source: home, Target: '/code' }] } });
+    expect(one(await look(), 'site')).toMatchObject({ state: 'running', ports: [{ here: 8123, inside: 80, near: true }] });
+  });
+  it('lets other devices in only when that is wanted, and keeps one without a port waiting', async () => {
+    await post(order('node:22', { ports: [{ here: 8124, inside: 80, kind: 'tcp' }], near: false }));
+    expect(made().made!.HostConfig).toMatchObject({ PortBindings: { '80/tcp': [{ HostIp: '', HostPort: '8124' }] }, RestartPolicy: { Name: 'no' } });
+    await post(order('python:3', { name: 'waits' }));
+    expect(made().made!.OpenStdin).toBe(true);
+  });
+  it('uses a folder instead of the volume that would be in the same place', async () => {
+    await post(order('node:22', { keeps: [{ volume: 'new-data', inside: '/data' }], folder: home, to: '/data' }));
+    expect(made().made!.HostConfig.Mounts).toEqual([{ Type: 'bind', Source: home, Target: '/data' }]);
+  });
+  it('leaves nothing behind when it cannot start, and never touches a volume from before', async () => {
+    const before = fake.boxes.length;
+    await expect(post(order('node:22', { ports: [{ here: sitePort, inside: 80, kind: 'tcp' }], keeps: [{ volume: 'fresh', inside: '/a' }, { volume: 'old_data', inside: '/b' }] }))).rejects.toThrow(`409 Port ${sitePort} is already used`);
+    expect(fake.boxes).toHaveLength(before);
+    expect(fake.volumes.map((v) => v.name)).toEqual(['shop_data', 'old_data']);
+    expect(fake.asked).not.toContain('DELETE /volumes/old_data');
+  });
+  it('says in plain words what does not fit', async () => {
+    const ports = [{ here: 8000, inside: 80, kind: 'tcp' as const }];
+    for (const [more, why] of [
+      [{ name: 'a b' }, 'The name can only have'], [{ name: 'import' }, 'There is already a container called import.'], [{ folder: 'here', to: '/x' }, 'Write the whole way'], [{ folder: home }, 'Say where it finds the folder'], [{ to: '/x' }, 'Say which folder'], [{ folder: `${home}/nowhere`, to: '/x' }, `There is no folder ${home}/nowhere on this computer.`],
+      [{ keeps: [{ volume: '/etc', inside: '/x' }] }, '“/etc” cannot be the name of a volume.'], [{ settings: 'A=1\nB' }, 'Line 2 of the settings is not NAME=value.'], [{ ports: [...ports, { here: 8000, inside: 81, kind: 'tcp' as const }] }, 'Port 8000 is there twice.'],
+    ] as [Partial<Order>, string][]) await expect(post(order('node:22', more)), why).rejects.toThrow(`409 ${why}`);
+    for (const more of [{ image: 'node:22' }, { ports: [{ here: 0, inside: 80, kind: 'tcp' }] }, { ports: [{ here: 80, inside: 80, kind: 'x' }] }, { near: 'yes' }, { keeps: 'all' }, { settings: undefined }]) await expect(post({ ...order('node:22'), ...more })).rejects.toThrow('400');
+    expect(fake.asked.filter((a) => a !== 'POST /containers/create')).toEqual([]);
+    expect(settingsFrom('')).toEqual([]);
+  });
+});
+
 describe('Docker itself', () => {
   it('is stopped and started again, and says what it is doing', async () => {
     fake.slow = 1300;
@@ -202,6 +331,18 @@ describe('Docker itself', () => {
     await until(() => fake.asked.length === 2, 'both');
     expect(fake.asked).toEqual(['desktop stop', 'desktop start']);
   });
+  it('says at once that it is off, however long Docker Desktop thinks about it', async () => {
+    await fake.sleep();
+    fake.says('starting', 1500); // somebody else starts it
+    const before = Date.now();
+    expect((await get<Look>('state')).state).toBe('stopped');
+    expect(Date.now() - before).toBeLessThan(1400);
+    await until(async () => (await get<Look>('state')).state === 'starting', 'Docker Desktop to answer');
+    fake.says('stopped');
+    await until(async () => (await get<Look>('state')).state === 'stopped', 'it to give up');
+    await fake.wake();
+    expect((await get<Look>('state')).state).toBe('running');
+  });
   it('says why it did not start, and forgets that once it runs', async () => {
     await fake.sleep();
     fake.problem = 'No room left.';
@@ -211,6 +352,24 @@ describe('Docker itself', () => {
     fake.problem = null;
     await fake.wake();
     expect(await get('state')).toMatchObject({ state: 'running', problem: null });
+  });
+  it('says so when Docker Desktop claims to run and does not', async () => {
+    await fake.sleep();
+    fake.idle = true;
+    await post({ what: 'start-docker' });
+    expect((await get<Look>('state')).state).toBe('starting');
+    await until(async () => (await get<Look>('state')).problem !== null, 'the problem', 14_000);
+    expect(await get('state')).toMatchObject({ state: 'stopped', problem: 'Docker did not start. It says that it runs, but does not answer. Have a look at Docker Desktop on the computer.' });
+    fake.idle = false;
+    await fake.wake();
+  }, 20_000);
+  it('only closes a window of Docker Desktop that nothing is behind any more', () => {
+    const window = { pid: 7, name: 'Docker Desktop', id: 'com.electron.dockerdesktop', policy: 0, place: '/Applications/Docker.app/Contents/MacOS/Docker Desktop.app' };
+    const other = { ...window, pid: 9, id: 'org.example.notes' };
+    const from = (...files: string[]) => processesIn(files.map((file, i) => `${7 + i} 1 501 0.0 Mon Dec 28 10:00:0${i} 2026 ${file}`).join('\n'));
+    expect(leftOfDocker([window, other], from('/Applications/Docker.app/x', '/bin/sh', '/bin/sh'))).toEqual([7]);
+    expect(leftOfDocker([window], from('/Applications/Docker.app/x', '/Applications/Docker.app/Contents/MacOS/com.docker.backend'))).toEqual([]);
+    expect(leftOfDocker([window], new Map())).toEqual([]); // when nothing is known, nothing is closed
   });
   it('is only there for who may come in', async () => {
     door = 'locked';

@@ -35,6 +35,7 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | Computer: its window | `src/web/Computer.tsx` |
 | Docker: finding it, speaking to it, starting and stopping it | `src/server/engine.ts` |
 | Docker: containers, logs, cleaning up, its API | `src/server/docker.ts` |
+| Docker: images, volumes, downloads, new containers | `src/server/stock.ts` |
 | Docker: its window | `src/web/Docker.tsx` |
 | Widgets: what each of them shows, and asking the apps | `src/server/widgets.ts`, `src/shared/widgets.ts` |
 | Widgets: drawing them, choosing them, and which are there | `src/web/Widgets.tsx`, `src/web/Choices.tsx`, `src/web/arrangement.ts` |
@@ -146,8 +147,13 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 
 * `engine.ts` speaks to the socket of Docker itself, without a library. It looks for the socket the way the `docker` command does: the environment of the user, the chosen context, then the usual places. Docker on another computer is not used.
 * Starting and stopping Docker is `docker desktop start` and `stop`, so it only works with Docker Desktop.
+* The program behind Docker Desktop can end while its window stays. `docker desktop start` then says that all is well and starts nothing, so starting closes such a window first. `docker desktop status` takes about 16 seconds then, and nobody waits for it.
 * Docker answers `null` for many empty lists. Read them with `?? []`.
 * Cleaning up never uses the prune commands of Docker, except for the build cache. It deletes one thing at a time, and only what the page showed and what still nothing uses, so nothing disappears that was not on the list. Nothing is ever deleted by force.
+* `stock.ts` holds images, volumes, downloads and new containers. A download goes on when the page is closed, and ends when Homeport ends. Docker only says how big a part of an image is when it begins with that part, so the total is not known at first.
+* A new container is only made with ports on `127.0.0.1`, unless somebody wants more. Each folder in which an image keeps something gets a volume with a name, because Docker would make one without. When it cannot start, the container and the volumes that were made for it are taken away again, and never one that was there before.
+* The settings of a container often hold passwords. They are never written to the log.
+* The size of a volume takes long to measure. It is known from the last time that Clean up counted.
 * The terminal inside a container is a third process of `terminal-host.ts`. The page can only name a container. The command is always the same.
 * Tests use a pretend Docker, `test/fake-docker.ts`, with a pretend `docker` command. `HOMEPORT_DOCKER` names the command to use. Tests must always set it, so that they never reach a real Docker.
 

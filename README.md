@@ -257,11 +257,14 @@ For those who have Docker on this computer. The containers are listed by project
 - **Start, stop, restart and delete** one container or a whole project. A project starts in the order its compose file asks for. Deleting always asks first, and leaves volumes and images alone.
 - **Logs** go on as they are written. You can search them, and fetch earlier lines.
 - **A terminal inside a container**, when it has a shell.
+- **Images** are listed with their size and what uses them. You can download one by its name, see how far it is, and stop it. Images that need an account are downloaded with `docker pull` in the terminal, and show up here too.
+- **Run** makes a container from an image. The name, the ports and the volumes are filled in as far as the image says what it needs, with ports that are free. You can add a folder of this computer and settings. Only this computer can reach the ports, unless you tick that other devices may too.
+- **Volumes** are listed with their size and what uses them. An image or a volume that is in use cannot be deleted.
 - **Clean up** shows what nothing uses any more, and how much space it takes: containers that are off, old versions of images, the build cache and networks. Images and volumes are listed too, but are only deleted when you tick them, because what is saved in a volume is lost for good. Only what the list showed is deleted.
 - **Docker itself** can be started, stopped and restarted when it is Docker Desktop. Hold or right-click its icon for this and for Clean up. With another Docker, everything else works.
 
 > [!WARNING]
-> The admin can delete containers, images and volumes from here, also from far away. Whoever can use Docker can do almost anything on this computer. The window is off until you turn it on.
+> The admin can delete containers, images and volumes from here, and run new containers with any folder of this computer, also from far away. Whoever can use Docker can do almost anything on this computer. The window is off until you turn it on.
 
 ## Make it yours
 

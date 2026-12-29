@@ -1,32 +1,22 @@
 import '@fontsource-variable/jetbrains-mono';
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { type Cleaned, type Container, type Heaps, type LogLine, type Look, SAFE, WASTES, type Waste } from '../shared/docker.ts';
-import { useAsked as useAskedFrom } from './Computer.tsx';
-import { Whale } from './whale.tsx';
+import { type Cleaned, type Container, type Heaps, type Image, type LogLine, type Look, SAFE, type Stock, WASTES, type Waste } from '../shared/docker.ts';
+import { Downloading, Images, Running, Volumes, calledImage } from './Stock.tsx';
+import { ask, called, does, list, percent, sized, span, useAsked } from './docker.ts';
 import { Draw, type Drawn } from './drawings.tsx';
-import { Doing, type Failed, Sheet, asker, things } from './parts.tsx';
+import { Doing, type Failed, Sheet, things } from './parts.tsx';
 import { type Heard, Runner } from './runner.ts';
 import { FONT } from './screen.ts';
 import { hourCycleOf, useSettings } from './settings.ts';
 import { Keys } from './Terminal.tsx';
+import { Whale } from './whale.tsx';
 import { useWindow } from './window.ts';
 
-const ask = asker('docker');
-/** Asks again and again while somebody is looking. */
-const useAsked = <T,>(what: string | null, every: number, failed: (error: Failed) => void) => useAskedFrom<T>(what, every, failed, ask);
-const does = <T,>(what: string, more: object = {}) => ask<T>('do', { what, ...more });
-const number = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
-/** Docker counts by 1000 for the disk, and by 1024 for the memory. */
-function sized(bytes: number, step = 1000) { let [n, i] = [bytes, 0]; while (n >= step * 0.9995 && i < 4) { n /= step; i++; } return `${number.format(n < 10 ? n : Math.round(n))} ${['bytes', 'KB', 'MB', 'GB', 'TB'][i]}`; }
-const percent = (n: number | null) => (n === null ? '' : `${n < 10 ? number.format(n) : Math.round(n)}%`);
-const span = (since: number) => { const m = Math.max(1, Math.floor((Date.now() - since) / 60_000)); return m < 60 ? things(m, 'minute') : m < 1440 ? things(Math.floor(m / 60), 'hour') : things(Math.floor(m / 1440), 'day'); };
-/** Docker gives volumes without a name a very long number. */
-const called = (name: string) => (/^[a-f0-9]{64}$/.test(name) ? `one without a name (${name.slice(0, 6)})` : name);
-const list = (names: string[], most = 3) => new Intl.ListFormat('en-GB').format(names.length > most ? [...names.slice(0, most).map(called), `${names.length - most} more`] : names.map(called));
-
+const PARTS = { containers: { name: 'Containers', sign: 'box' }, images: { name: 'Images', sign: 'layers' }, volumes: { name: 'Volumes', sign: 'drive' } } as const;
+type Part = keyof typeof PARTS;
 const TABS = { logs: 'Logs', shell: 'Terminal' } as const;
 type Tab = keyof typeof TABS;
-interface Step { own?: boolean; deep?: number; container?: string; tab?: Tab }
+interface Step { own?: boolean; deep?: number; part?: Part; container?: string; tab?: Tab }
 const step = () => (history.state ?? {}) as Step;
 /** Where a page of a container is, seen from this device. One that only answers on the computer itself is nowhere else. */
 const isHere = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -40,17 +30,21 @@ export type Wish = 'clean' | 'start' | 'stop';
 export function Docker({ open, wish, accent, onCode, onClose, onSignedOut }: { open: boolean; wish: RefObject<Wish | null>; accent: string; onCode: ((path: string) => void) | null; onClose: () => void; onSignedOut: () => void }) {
   const frame = useRef<HTMLElement>(null);
   const { phone, full, setFull, drag, bar } = useWindow(frame, open);
-  const [{ container, tab = 'logs' }, setAt] = useState<Step>({});
+  const [{ part = 'containers', container, tab = 'logs' }, setAt] = useState<Step>({});
   const [wrong, setWrong] = useState<string | null>(null);
   const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const [cleaning, setCleaning] = useState(false);
+  const [asking, setAsking] = useState<'download' | Image | null>(null);
   const [menu, setMenu] = useState<{ label: string; at: { x: number; y: number } | null; choices: Choice[] } | null>(null);
   const lost = (error: Failed) => { if (error.status === 401) onSignedOut(); else setWrong(error.message); };
   const failed = (error: Failed) => { if (error.status === 401) onSignedOut(); else setSaid({ text: error.message, bad: true }); };
   const { last: look, again } = useAsked<Look>(open ? 'look' : null, 1500, lost);
   const runs = look?.state === 'running';
   const { last: heaps, again: weigh } = useAsked<Heaps>(open && runs ? 'waste' : null, 60_000, () => {});
+  const [busy, setBusy] = useState(false);
+  const { last: stock, again: count } = useAsked<Stock>(open && runs ? 'stock' : null, busy ? 700 : 3000, () => {});
+  useEffect(() => { setBusy(!!stock?.downloads.some((d) => !d.problem)); }, [stock]);
   useEffect(() => { setWrong(null); }, [look]);
   useEffect(() => { if (!said) return; const timer = setTimeout(() => setSaid(null), said.bad ? 12_000 : 4500); return () => clearTimeout(timer); }, [said]);
   useEffect(() => {
@@ -71,7 +65,7 @@ export function Docker({ open, wish, accent, onCode, onClose, onSignedOut }: { o
     const soon = setTimeout(() => void again(), 120); // shows at once that it is on its way
     try { await does(what, more); } catch (error) { failed(error as Failed); }
     clearTimeout(soon);
-    await again();
+    await Promise.all([again(), count()]);
     void weigh();
   };
   const offer = (label: string, from: Element, choices: Choice[]) => { const box = from.getBoundingClientRect(); setMenu({ label, at: phone ? null : { x: box.right - 216, y: box.bottom + 4 }, choices }); };
@@ -105,12 +99,24 @@ export function Docker({ open, wish, accent, onCode, onClose, onSignedOut }: { o
     { name: 'Delete all…', sign: 'bin', bad: true, go: () => setQuestion({ title: `Delete ${project}?`, does: 'Delete all', bad: true, body: <><p>These are stopped and deleted, with what they saved outside of their volumes. Their volumes and images stay{file && ', and the compose file can make them again'}.</p><ul className="named">{all.map((c) => <li key={c.id}>{c.name}</li>)}</ul></>, go: () => does('delete', { project }), after: `${project} is deleted.` }) },
   ]); };
 
+  const removeImage = (i: Image) => setQuestion({ title: `Delete ${calledImage(i)}?`, does: 'Delete', bad: true, body: <p>It takes {sized(i.bytes)}. To have it again, it has to be downloaded again, or built again when it was made here.</p>, go: () => does('delete-image', { id: i.id }), after: `${calledImage(i)} is deleted.`.replace(/^an (old|image) /, 'An $1 ') });
+  const removeVolume = ({ name, bytes }: Stock['volumes'][number]) => setQuestion({ title: `Delete ${called(name)}?`, does: 'Delete for good', bad: true, body: <p>{bytes ? `The ${sized(bytes)} saved in it are` : 'What is saved in it is'} lost for good. Nothing can bring {bytes ? 'them' : 'it'} back.</p>, go: () => does('delete-volume', { name }), after: `${called(name)} is deleted.`.replace(/^one w/, 'One w') });
+
   const c = look?.containers.find((x) => x.id === container);
   const deep = Boolean(c);
   const used = running.reduce((n, x) => n + x.memory, 0);
   const broken = look?.containers.filter((x) => x.failed !== null && (x.state === 'looping' || Date.now() - (x.since ?? 0) < 86_400_000)) ?? [];
   const spare = heaps ? SAFE.reduce((n, w) => n + heaps[w].bytes, 0) : 0;
   const one = c && <One key={c.id} c={c} tab={tab} accent={accent} phone={phone} shown={open} setTab={(t) => go({ tab: t })} onAct={(what) => void act(what, { id: c.id })} onMore={(from) => more(c, from)} onUp={phone ? undefined : up} onFail={failed} />;
+  const lists = look && (
+    part === 'containers' ? <Containers all={look.containers} phone={phone} onAct={(what, of) => void act(what, of)} onOpen={(x) => go({ container: x.id, tab: 'logs' }, true)} onMore={more} onMoreOf={moreOf} />
+      : !stock ? null
+        : part === 'images' ? <Images all={stock.images} downloads={stock.downloads} phone={phone} onRun={setAsking} onDownload={() => setAsking('download')} onStop={(name) => void act('forget', { name })} onDelete={removeImage} />
+          : <Volumes all={stock.volumes} onDelete={removeVolume} />
+  );
+  const inUse = (all: { users: string[] }[] | undefined) => (!all ? '\u00a0' : all.length ? `${all.filter((x) => x.users.length).length} of ${all.length} in use` : 'None yet');
+  const inShort = { containers: look?.containers.length ? `${look.containers.filter((x) => x.state === 'running').length} of ${look.containers.length} running` : 'None yet', images: inUse(stock?.images), volumes: inUse(stock?.volumes) };
+  const parts = Object.keys(PARTS) as Part[];
   return (
     <section ref={frame} data-part="docker" data-panel role="dialog" aria-label="Docker" className="window files computing docker" inert={!open}>
       <header {...(phone ? {} : bar)}>
@@ -120,6 +126,7 @@ export function Docker({ open, wish, accent, onCode, onClose, onSignedOut }: { o
       </header>
       {wrong && <p role="status" className="said">{wrong} Trying again…</p>}
       {said && <div role={said.bad ? 'alert' : 'status'} className="said"><span>{said.text}</span>{said.bad && <button type="button" onClick={() => setSaid(null)}>OK</button>}</div>}
+      {!look && <div className="resting looking" role="status"><span className="hopping"><Whale /></span><h3>Looking for Docker…</h3></div>}
       {look && !runs && <Resting look={look} onStart={() => void act('start-docker')} />}
       {look && runs && (deep ? one : <>
         <div className="mood" data-fine={!broken.length || undefined}>
@@ -128,10 +135,18 @@ export function Docker({ open, wish, accent, onCode, onClose, onSignedOut }: { o
           <button type="button" className="sweep" onClick={() => setCleaning(true)}><Draw it="broom" /><b>Clean up</b><small>{!heaps ? '\u00a0' : spare ? sized(spare) : WASTES.some((w) => heaps[w].items.length) ? 'Have a look' : 'All clean'}</small></button>
           <button type="button" className="tool" aria-label="Docker itself" disabled={!look.control} title={look.control ? undefined : 'Homeport can only stop and restart Docker Desktop.'} onClick={(e) => offer('Docker itself', e.currentTarget, [{ name: 'Restart Docker…', sign: 'again', go: () => stopDocker(true) }, { name: 'Stop Docker…', sign: 'stop', go: () => stopDocker() }])}><Draw it="dots" /></button>
         </div>
-        <div className="scrolls"><Containers all={look.containers} phone={phone} onAct={(what, of) => void act(what, of)} onOpen={(x) => go({ container: x.id, tab: 'logs' }, true)} onMore={more} onMoreOf={moreOf} /></div>
+        {phone ? <>
+          <div role="radiogroup" aria-label="What is shown" className="segments views">{parts.map((p) => <label key={p}><input type="radio" name="docker-part" checked={part === p} onChange={() => go({ part: p })} /><span>{PARTS[p].name}</span></label>)}</div>
+          <div key={part} className="scrolls">{lists}</div>
+        </> : <div className="halves">
+          <nav aria-label="What is shown"><ul className="measures">{parts.map((p) => <li key={p}><button type="button" aria-current={part === p || undefined} onClick={() => go({ part: p })}><Draw it={PARTS[p].sign} /><span><b>{PARTS[p].name}</b><small>{inShort[p]}</small></span></button></li>)}</ul></nav>
+          <div key={part} className="scrolls">{lists}</div>
+        </div>}
       </>)}
-      {cleaning && <Cleaning onClose={() => setCleaning(false)} onDone={({ bytes, kept }) => { setCleaning(false); setSaid({ text: `${bytes ? `${sized(bytes)} are free again.` : 'Cleaned up.'}${kept.length ? ` Docker kept ${list(kept)}, because something still uses ${kept.length === 1 ? 'it' : 'them'}.` : ''}` }); void again(); void weigh(); }} />}
-      {question && <div className={question.bad ? 'risky' : undefined}><Doing title={question.title} does={question.does} onClose={() => setQuestion(null)} onDo={async () => { await question.go(); setQuestion(null); if (question.after) setSaid({ text: question.after }); await again(); void weigh(); }}>{question.body}</Doing></div>}
+      {asking === 'download' && <Downloading onClose={() => setAsking(null)} onDone={async () => { await count(); setAsking(null); }} />}
+      {asking && asking !== 'download' && <Running image={asking} volumes={stock?.volumes ?? []} onClose={() => setAsking(null)} onDone={async (id) => { void weigh(); await Promise.all([again(), count()]); setAsking(null); go({ container: id, tab: 'logs' }, true); }} />}
+      {cleaning && <Cleaning onClose={() => setCleaning(false)} onDone={({ bytes, kept }) => { setCleaning(false); setSaid({ text: `${bytes ? `${sized(bytes)} are free again.` : 'Cleaned up.'}${kept.length ? ` Docker kept ${list(kept)}, because something still uses ${kept.length === 1 ? 'it' : 'them'}.` : ''}` }); void again(); void count(); void weigh(); }} />}
+      {question && <div className={question.bad ? 'risky' : undefined}><Doing title={question.title} does={question.does} onClose={() => setQuestion(null)} onDo={async () => { await question.go(); setQuestion(null); if (question.after) setSaid({ text: question.after }); await Promise.all([again(), count()]); void weigh(); }}>{question.body}</Doing></div>}
       {menu && <Sheet label={menu.label} at={menu.at} onClose={() => setMenu(null)}>{phone && <h2 className="of">{menu.label}</h2>}{menu.choices.map((x) => <button key={x.name} type="button" className={x.bad ? 'bad' : undefined} disabled={x.off} onClick={() => { setMenu(null); x.go(); }}><Draw it={x.sign} />{x.name}</button>)}</Sheet>}
       {!phone && !full && <i className="corner" onPointerDown={(e) => drag(e, 'size')} />}
     </section>
@@ -152,7 +167,7 @@ function Resting({ look: { state, control, problem }, onStart }: { look: Look; o
 }
 
 function Containers({ all, phone, onAct, onOpen, onMore, onMoreOf }: { all: Container[]; phone: boolean; onAct: (what: string, of: object) => void; onOpen: (c: Container) => void; onMore: (c: Container, from: Element) => void; onMoreOf: (project: string, all: Container[], from: Element) => void }) {
-  if (!all.length) return <p className="wait">There are no containers yet. Start a project with its compose file, or run an image, and they show up here.</p>;
+  if (!all.length) return <p className="wait">There are no containers yet. Run an image, or start a project with its compose file, and they show up here.</p>;
   const groups = [...new Set(all.map((c) => c.project))].sort((a, b) => Number(a === null) - Number(b === null));
   return groups.map((project) => {
     const its = all.filter((c) => c.project === project);
@@ -230,7 +245,7 @@ function One({ c, tab, accent, phone, shown, setTab, onAct, onMore, onUp, onFail
   return (
     <div className="inner">
       <div className="inner-head">
-        {onUp && <button type="button" className="tool" aria-label="Back to the containers" onClick={onUp}><Draw it="back" /></button>}
+        {onUp && <button type="button" className="tool" aria-label="Back" onClick={onUp}><Draw it="back" /></button>}
         <div><h3 tabIndex={-1}>{c.name}</h3><p data-failed={(c.failed !== null && !isMoving(c)) || undefined}>{stateOf(c)}{on && port && <>, on {page ? <a href={page} target="_blank" rel="noopener">port {port}</a> : `port ${port}`}</>}</p></div>
         <Power c={c} onAct={onAct} /><button type="button" className="tool" disabled={!on} aria-label={`Restart ${c.name}`} onClick={() => onAct('restart')}><Draw it="again" /></button><button type="button" className="tool" aria-label={`More for ${c.name}`} onClick={(e) => onMore(e.currentTarget)}><Draw it="dots" /></button>
       </div>

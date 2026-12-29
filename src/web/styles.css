@@ -919,7 +919,7 @@ form { display: grid; gap: 1rem; }
 form h2 { font-size: 1.625rem; letter-spacing: -0.01em; }
 form p { margin-top: -0.6rem; }
 form label { display: grid; gap: 0.35rem; font-weight: 600; }
-form input { font: inherit; font-weight: 500; min-height: 3rem; width: 100%; padding: 0.5rem 1rem; border-radius: 1.1rem; border: 0; background: var(--well); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink), transparent 42%); color: inherit; }
+form :is(input, textarea) { font: inherit; font-weight: 500; min-height: 3rem; width: 100%; padding: 0.5rem 1rem; border-radius: 1.1rem; border: 0; background: var(--well); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink), transparent 42%); color: inherit; }
 form .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.5rem; }
 
 .splash { position: fixed; z-index: 9; overflow: hidden; display: grid; place-items: center; }
@@ -936,6 +936,14 @@ form .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; mar
 .sweep svg { grid-row: 1 / 3; color: var(--mark); } .sweep b { font-weight: 700; } .sweep small { font-weight: 700; font-variant-numeric: tabular-nums; }
 .docker h4 { margin: 0; color: var(--ink); }
 .docker .tool:disabled, .docker button:disabled:not(.main) { opacity: 0.35; cursor: default; }
+.docker .halves > nav { width: 13.5rem; }
+.docker .does { width: auto; min-width: 3.9rem; padding: 0 0.9rem; flex: none; margin-inline-end: 0.3rem; } .crew-head > .does { margin-inline: auto 0; }
+.stock em { flex-basis: 5rem; margin-inline-end: 0.8rem; } .stock .door { flex-basis: 8rem; padding-inline-end: 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .stock .unit { padding-block: 0.3rem; }
+.coming { flex: 1; min-width: 0; padding: 0.55rem 0; } .coming :is(b, small) { display: block; } .coming b { font-weight: 700; } .coming small { font-weight: 600; font-variant-numeric: tabular-nums; } .coming[data-failed] small { color: var(--short); }
+.coming .meter { height: 0.4rem; margin-top: 0.4rem; border-radius: 0.2rem; background: color-mix(in srgb, var(--ink), transparent 86%); overflow: hidden; } .coming [data-unsure] i { animation: glow-by 1.1s infinite alternate ease-in-out; } @keyframes glow-by { from { opacity: 0.35; } }
+.docker .doing:has(.pairs) { width: min(29rem, calc(100vw - 1.5rem)); } .pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 0.75rem; align-items: end; margin: 0; padding: 0; border: 0; min-width: 0; } .pairs > small { grid-column: 1 / -1; } .docker .doing small { font-weight: 500; }
+.docker .doing textarea { display: block; min-height: 4.8rem; padding-block: 0.7rem; resize: vertical; line-height: 1.45; } .docker .doing label > small { line-height: 1.35; } .docker .doing label > small strong { color: var(--bad); font-weight: 700; }
+.doing:has(.pairs) { overscroll-behavior: contain; touch-action: pan-y; max-height: calc(100dvh - 2rem); } .doing:has(.pairs) .buttons { position: sticky; bottom: -1.75rem; margin: -0.5rem -1.75rem -1.75rem; padding: 0.9rem 1.75rem 1.4rem; background: linear-gradient(transparent, #fdf8f5 0.9rem); } :root[data-theme='dark'] .doing:has(.pairs) .buttons { background: linear-gradient(transparent, #2a2036 0.9rem); } .doing:has(.pairs) .failure { scroll-margin-block: 1rem 6.5rem; }
 .crew + .crew { margin-top: 1rem; }
 .crew-head { display: flex; align-items: center; gap: 0.6rem; min-height: 2.5rem; } .crew-head h4 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .crew-head small { flex: 1; font-weight: 600; } .crew-head .tool { margin-inline-start: 0; }
 .crew-head .tool + .tool { margin-inline-start: -0.6rem; }
@@ -957,6 +965,8 @@ form .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; mar
 .docker .print p { margin: 0; color: inherit; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; } .print time { color: #a897b6; margin-inline-end: 0.9rem; } .docker .print [data-bad] { color: #ffb59a; }
 .lowest { position: absolute; left: 50%; translate: -50% 0; bottom: 1.8rem; display: flex; align-items: center; gap: 0.4rem; min-height: 2.5rem; padding: 0 1rem; border-radius: 1.1rem; background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .resting { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1rem 1.5rem 4rem; } .resting .icon { width: 5.5rem; } .resting > span { display: block; margin-bottom: 1.2rem; } .resting h3 { font-size: 1.65rem; font-weight: 700; letter-spacing: -0.01em; } .resting p { margin: 0.3rem 0 1.4rem; max-width: 24rem; color: var(--soft); text-wrap: balance; }
+/* Most answers come at once, and then this is never seen. */
+.looking { animation: looking 0.25s 0.2s backwards; } @keyframes looking { from { opacity: 0; } }
 .named { margin: 0; padding: 0; list-style: none; font-weight: 700; display: grid; gap: 0.25rem; }
 .ticks { list-style: none; margin: 0 -0.4rem; padding: 0; } .docker .ticks label { display: flex; flex-direction: row; align-items: center; gap: 0.9rem; min-height: 3.6rem; padding: 0.35rem 0.4rem; cursor: pointer; line-height: 1.22; } .ticks li + li { border-top: 1px solid var(--line); }
 .docker .ticks input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; pointer-events: none; } .ticks i { flex: none; width: 1.6rem; height: 1.6rem; border-radius: 0.55rem; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink), transparent 52%); display: grid; place-items: center; } .ticks svg { width: 1.1rem !important; stroke-width: 2.6 !important; opacity: 0; }
@@ -971,6 +981,8 @@ form .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; mar
 @media (max-width: 619px) {
   .docker .mood { display: grid; grid-template-columns: 2.9rem minmax(0, 1fr) 2.75rem; padding: 0.4rem 0.6rem 1rem 1.25rem; } .docker .mood .tool { grid-area: 1 / 3; } .docker .mood h3 { font-size: 1.35rem; }
   .sweep { grid-column: 1 / -1; grid-template-columns: auto 1fr auto; margin-inline-end: 0.65rem; } .sweep svg { grid-row: auto; } .sweep small { font-size: 1rem; }
+  .files .doing:has(.pairs) { margin-top: max(2.5dvh, env(safe-area-inset-top)); max-height: calc(100dvh - max(2.5dvh, env(safe-area-inset-top)) - max(0.75rem, env(safe-area-inset-bottom))); }
+  .crew-head:has(> .does) { min-height: 3.4rem; }
   .docker .views { margin: 0 1.25rem 0.5rem; } .docker .views label > span { min-height: 2.5rem; }
   .docker .scrolls { padding-inline-end: 0.6rem; } .boxes li { min-height: 4.1rem; } .unit { min-height: 4rem; } .unit b { font-size: 1.0625rem; }
   .inner-head { padding: 0.3rem 0.6rem 0.8rem 0.8rem; } .inner-head h3 { font-size: 1.5rem; } .in-logs { margin: 0 1.25rem 0.6rem; height: 2.9rem; } .print { margin: 0 0.6rem 0.6rem; }

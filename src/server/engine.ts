@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { DockerState } from '../shared/docker.ts';
 import { type Env, canRun, userEnv, which } from './env.ts';
 import { log } from './log.ts';
+import { clearDocker } from './programs.ts';
 
 /** What Docker says no to, with its own words. */
 export class Refused extends Error { readonly status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
@@ -32,9 +33,10 @@ let known: { at: number; it: Promise<Found> } | null = null;
 const where = (oldest: number) => { if (!known || Date.now() - known.at > oldest) known = { at: Date.now(), it: find() }; return known.it; };
 
 // ---------- asking it
-interface Ask { method?: string; timeout?: number; /** Stops reading after so many bytes. */ most?: number }
-const request = (socketPath: string, address: string, { method = 'GET', timeout = 30_000, most = Infinity }: Ask = {}) => new Promise<Buffer>((resolve, reject) => {
-  const req = http.request({ socketPath, path: address, method, headers: { Host: 'docker' }, timeout }, (res) => {
+interface Ask { method?: string; timeout?: number; /** Stops reading after so many bytes. */ most?: number; /** Is sent along as JSON. */ body?: object; /** Hears each piece as it comes. */ each?: (part: Buffer) => void; signal?: AbortSignal }
+const request = (socketPath: string, address: string, { method = 'GET', timeout = 30_000, most = Infinity, body: sent, each, signal }: Ask = {}) => new Promise<Buffer>((resolve, reject) => {
+  const text = sent && JSON.stringify(sent);
+  const req = http.request({ socketPath, path: address, method, headers: { Host: 'docker', ...(text && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text) }) }, timeout, signal }, (res) => {
     const parts: Buffer[] = []; let size = 0;
     const done = () => {
       const body = Buffer.concat(parts);
@@ -42,9 +44,9 @@ const request = (socketPath: string, address: string, { method = 'GET', timeout 
       let why = body.toString(); try { why = (JSON.parse(why) as { message: string }).message; } catch { /* as it is */ }
       reject(new Refused(res.statusCode!, why));
     };
-    res.on('data', (part: Buffer) => { parts.push(part); size += part.length; if (size > most) { done(); req.destroy(); } }).once('end', done).once('error', reject);
+    res.on('data', (part: Buffer) => { if (each && res.statusCode! < 400) { each(part); return; } parts.push(part); size += part.length; if (size > most) { done(); req.destroy(); } }).once('end', done).once('error', reject);
   });
-  req.once('timeout', () => req.destroy(new Error('Docker does not answer.'))).once('error', reject).end();
+  req.once('timeout', () => req.destroy(new Error('Docker does not answer.'))).once('error', reject).end(text);
 });
 /** The version of its API these files were written for. A newer Docker still speaks it, and an older one speaks its own. */
 const API = 51;
@@ -63,6 +65,27 @@ export async function ask(address: string, options?: Ask) {
   return request(socket, prefix + address, options);
 }
 export const get = async <T>(address: string, options?: Ask) => JSON.parse(String(await ask(address, options))) as T;
+export const drop = (address: string) => ask(address, { method: 'DELETE', timeout: 10 * 60_000 });
+/** Docker's own words, where they help, and plainer ones where they do not. */
+export function plain(error: unknown) {
+  const text = (error as Error).message.trim();
+  if (!(error instanceof Refused)) return text;
+  if (/port is already allocated|address already in use/.test(text)) { const port = /:(\d+)(?: failed|:| )/.exec(text)?.[1]; return `${port ? `Port ${port}` : 'Its port'} is already used by something else on this computer.`; }
+  if (error.status === 404 && /No such container/.test(text)) return 'It is not there any more.';
+  const name = /container name "\/?([^"]+)" is already in use/.exec(text)?.[1];
+  if (name) return `There is already a container called ${name}.`;
+  const folder = /bind source path does not exist: (.+)$/.exec(text)?.[1];
+  if (folder) return `There is no folder ${folder} on this computer.`;
+  if (/dependent child images/.test(text)) return 'Other images are built on it. Delete those first.';
+  return text.charAt(0).toUpperCase() + text.slice(1, 300) + (/[.!?]$/.test(text) ? '' : '.');
+}
+
+/** What Docker says about a container. It often says null where nothing is in a list. */
+export interface Listed { Id: string; Names: string[] | null; Image: string; ImageID: string; State: string; Status: string; Labels: Record<string, string> | null; Ports: { IP?: string; PrivatePort: number; PublicPort?: number; Type: string }[] | null; Mounts?: { Type: string; Name?: string }[] | null; NetworkSettings?: { Networks: Record<string, { NetworkID: string }> | null } | null }
+export const nameOf = (c: Listed) => (c.Names?.[0] ?? c.Id.slice(0, 12)).replace(/^\//, '');
+export const everything = () => get<Listed[]>('/containers/json?all=1');
+export const usesImage = (c: Listed, image: { Id: string; RepoTags: string[] | null }) => c.ImageID === image.Id || !!image.RepoTags?.includes(c.Image);
+export const usesVolume = (c: Listed, name: string) => !!c.Mounts?.some((m) => m.Name === name);
 
 // ---------- Docker itself
 let moving: 'starting' | 'stopping' | null = null;
@@ -70,9 +93,18 @@ let again = false;
 /** Counts what was begun, so that the end of an older command changes nothing. */
 let turn = 0;
 let problem: string | null = null;
-let heard: { at: number; it: Promise<string> } | null = null;
-/** Docker Desktop also says when somebody else is starting it. */
-const said = ({ cli, env }: Found) => { if (!heard || Date.now() - heard.at > 2500) heard = { at: Date.now(), it: run(cli!, ['desktop', 'status', '--format', 'json'], env).then((out) => (JSON.parse(out) as { Status: string }).Status, () => '') }; return heard.it; };
+let heard: { at: number; done: boolean; last: string; it: Promise<void> } | null = null;
+/** Docker Desktop also says when somebody else is starting it. When it is off that can take it a quarter of a minute, and nobody waits for that: until it answers, what it said before counts. */
+async function said({ cli, env }: Found) {
+  if (!heard || (heard.done && Date.now() - heard.at > 2500)) {
+    const mine = { at: Date.now(), done: false, last: heard?.last ?? '', it: Promise.resolve() };
+    mine.it = run(cli!, ['desktop', 'status', '--format', 'json'], env).then((out) => (JSON.parse(out) as { Status: string }).Status).catch(() => '').then((last) => { Object.assign(mine, { last, done: true, at: Date.now() }); });
+    heard = mine;
+  }
+  const now = heard;
+  await Promise.race([now.it, new Promise((r) => setTimeout(r, 400))]);
+  return now.last;
+}
 
 export async function engine(): Promise<{ state: DockerState; control: boolean; problem: string | null }> {
   let found = await where(5 * 60_000);
@@ -84,12 +116,20 @@ export async function engine(): Promise<{ state: DockerState; control: boolean; 
   if (!found.cli && !found.socket) return is('missing');
   if (moving === 'stopping' && again && !there) moving = 'starting';
   // Docker answers a little before its command ends. From then on it can be told the next thing.
-  if (there && moving !== 'stopping') { if (moving) { moving = null; turn++; } problem = null; return is('running'); }
+  if (there && moving !== 'stopping') { if (moving) { moving = null; turn++; } problem = null; heard = null; return is('running'); }
   if (moving) return is(moving);
   const status = control ? await said(found) : '';
   return is(status === 'starting' || status === 'stopping' ? status : 'stopped');
 }
 
+async function begin(what: 'start' | 'stop' | 'restart', { cli, env, socket }: Found) {
+  if (what === 'start' && !process.env.HOMEPORT_DOCKER && !(socket && (await awake(socket)))) await clearDocker().catch((error: Error) => log.warn('docker.leftover_stays', { error }));
+  await run(cli!, ['desktop', what], env, 5 * 60_000);
+  if (what === 'stop') return;
+  // It can say that all is well when nothing happened.
+  for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) { const { socket: now } = await where(1000); if (now && (await awake(now))) return; }
+  throw new Error('It says that it runs, but does not answer. Have a look at Docker Desktop on the computer.');
+}
 /** Begins it and does not wait: this can take a minute, and a phone may be put away before that. */
 export async function power(what: 'start' | 'stop' | 'restart') {
   if (moving) throw new Error(`Docker is ${moving} already.`);
@@ -98,7 +138,7 @@ export async function power(what: 'start' | 'stop' | 'restart') {
   problem = null; heard = null; again = what === 'restart'; moving = what === 'start' ? 'starting' : 'stopping';
   const mine = ++turn;
   log.info('docker.power', { what });
-  void run(found.cli, ['desktop', what], found.env, 5 * 60_000)
+  void begin(what, found)
     .catch((error: Error) => { if (mine === turn) problem = `Docker did not ${what}. ${error.message.split('\n').at(-1)!.slice(0, 200)}`; log.warn('docker.power_failed', { what, error }); })
     .finally(() => { if (mine === turn) { moving = null; heard = null; } });
 }

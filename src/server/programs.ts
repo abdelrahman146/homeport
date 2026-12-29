@@ -228,6 +228,20 @@ export async function quit(place: string, seconds = 8) {
   if (!gone) throw new Error('It is still open. Maybe it asks something on the screen of the computer.');
 }
 
+/** The window of Docker Desktop when the program behind it is gone. While it is open, Docker Desktop takes itself for running and does not start. */
+export const leftOfDocker = (running: Running[], processes: Map<number, Process>) => ([...processes.values()].some((p) => p.file.endsWith('/com.docker.backend')) ? [] : running.filter((r) => r.id === 'com.electron.dockerdesktop' && processes.has(r.pid)).map((r) => r.pid));
+/** Closes what is left of Docker Desktop. Nothing runs in it any more, and so nothing can be lost when it does not listen. */
+export async function clearDocker() {
+  const all = await processes(true);
+  const pids = leftOfDocker((await owners(true)).running, all);
+  if (!pids.length) return;
+  log.info('docker.leftover', { pids });
+  await script(QUIT, pids.map(String));
+  for (const signal of ['SIGTERM', 'SIGKILL'] as const) { if (await goes(pids, 5)) break; for (const pid of pids.filter(alive)) try { process.kill(pid, signal); } catch { /* gone */ } }
+  await goes(pids, 3);
+  void owners(true);
+}
+
 /** Ends a program that listens. The number of a process is used again, so when it began has to be right as well. */
 export async function endListener(config: Config, pid: number, began: string, seconds = 5) {
   const one = (await listen(config, true)).find((l) => l.pid === pid && l.began === began);

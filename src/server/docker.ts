@@ -1,19 +1,16 @@
 import fs from 'node:fs';
 import { type Context, Hono } from 'hono';
 import { COLOURS } from '../shared/code.ts';
-import { type Cleaned, type Container, type Heaps, type LogLine, type Look, WASTES, type Waste, isBad } from '../shared/docker.ts';
-import { Refused, ask, engine, get, power } from './engine.ts';
+import { type Cleaned, type Container, type Heaps, type LogLine, type Look, type Order, WASTES, type Waste, isBad } from '../shared/docker.ts';
+import { type Listed, Refused, ask, drop, engine, everything, get, nameOf, plain, power, usesImage } from './engine.ts';
 import { log } from './log.ts';
+import { about, download, dropImage, forget, removeImage, removeVolume, run, stock, weighed } from './stock.ts';
 
 // ---------- what Docker says about its containers
-/** Docker often says null where nothing is in a list. */
-interface Listed { Id: string; Names: string[] | null; Image: string; ImageID: string; State: string; Status: string; Labels: Record<string, string> | null; Ports: { IP?: string; PrivatePort: number; PublicPort?: number; Type: string }[] | null; Mounts?: { Type: string; Name?: string }[] | null; NetworkSettings?: { Networks: Record<string, { NetworkID: string }> | null } | null }
 interface Inspected { State: { ExitCode: number; OOMKilled: boolean; Error: string; StartedAt: string; FinishedAt: string } }
 interface Stats { cpu_stats: { cpu_usage: { total_usage: number }; system_cpu_usage?: number; online_cpus?: number }; memory_stats: { usage?: number; stats?: Record<string, number> } }
 const LABEL = 'com.docker.compose.';
 const labelOf = (c: Listed, name: string) => c.Labels?.[LABEL + name] ?? null;
-const nameOf = (c: Listed) => (c.Names?.[0] ?? c.Id.slice(0, 12)).replace(/^\//, '');
-const everything = () => get<Listed[]>('/containers/json?all=1');
 const isOff = (c: Listed) => ['exited', 'dead', 'created'].includes(c.State);
 
 /** What is happening to a container right now, because somebody asked for it here. */
@@ -95,14 +92,6 @@ let latest: { at: number; it: Promise<Look> } | null = null;
 const look = () => { if (!latest || Date.now() - latest.at > 1000) latest = { at: Date.now(), it: lookNow() }; return latest.it; };
 
 // ---------- starting, stopping, deleting
-/** Docker's own words, where they help, and plainer ones where they do not. */
-export function plain(error: unknown) {
-  const text = (error as Error).message.trim();
-  if (!(error instanceof Refused)) return text;
-  if (/port is already allocated|address already in use/.test(text)) { const port = /:(\d+)(?: failed|:| )/.exec(text)?.[1]; return `${port ? `Port ${port}` : 'Its port'} is already used by something else on this computer.`; }
-  if (error.status === 404 && /No such container/.test(text)) return 'It is not there any more.';
-  return text.charAt(0).toUpperCase() + text.slice(1, 300) + (/[.!?]$/.test(text) ? '' : '.');
-}
 /** Who needs whom, as Compose wrote it down: those that nobody waits for come first. */
 export function inOrder<T extends { service: string | null; needs: string[] }>(all: T[]): T[][] {
   const steps: T[][] = []; let left = all;
@@ -115,7 +104,6 @@ export function inOrder<T extends { service: string | null; needs: string[] }>(a
   return steps;
 }
 const post = (id: string, what: string) => ask(`/containers/${id}/${what}`, { method: 'POST', timeout: 10 * 60_000 });
-const drop = (address: string) => ask(address, { method: 'DELETE', timeout: 10 * 60_000 });
 async function during(c: Listed, what: 'starting' | 'stopping', work: () => Promise<unknown>) {
   if (doing.has(c.Id)) throw new Error(`${nameOf(c)} is ${doing.get(c.Id)} already.`);
   doing.set(c.Id, what); latest = null;
@@ -148,8 +136,9 @@ const networks = () => get<Network[]>('/networks');
 /** Everything that nothing uses. What belongs to a container that is off counts as used: it will need it again. */
 async function find(): Promise<Heaps> {
   const [all, room, nets, loose] = await Promise.all([everything(), get<Room>('/system/df', { timeout: 5 * 60_000 }), networks(), get<{ Id: string }[]>(`/images/json?filters=${encodeURIComponent('{"dangling":["true"]}')}`)]);
+  weighed(room.Volumes);
   const heap = (all: { id: string; name: string; bytes: number }[]) => { const items = all.map((i) => ({ ...i, bytes: Math.max(0, i.bytes) })).sort((a, b) => b.bytes - a.bytes || order.compare(a.name, b.name)); return { bytes: items.reduce((n, i) => n + i.bytes, 0), items }; }; // -1 is how Docker says that it does not know
-  const spare = (room.Images ?? []).filter((i) => !all.some((c) => c.ImageID === i.Id || i.RepoTags?.includes(c.Image))).map((i) => ({ id: i.Id, name: i.RepoTags?.[0] ?? i.RepoDigests?.[0]?.split('@')[0] ?? i.Id.slice(7, 19), bytes: i.Size - Math.max(0, i.SharedSize) }));
+  const spare = (room.Images ?? []).filter((i) => !all.some((c) => usesImage(c, i))).map((i) => ({ id: i.Id, name: i.RepoTags?.[0] ?? i.RepoDigests?.[0]?.split('@')[0] ?? i.Id.slice(7, 19), bytes: i.Size - Math.max(0, i.SharedSize) }));
   const isLoose = ({ id }: { id: string }) => loose.some((l) => l.Id === id);
   const nets_ = new Set(all.flatMap((c) => Object.entries(c.NetworkSettings?.Networks ?? {}).flatMap(([name, n]) => [name, n.NetworkID])));
   const mounted = new Set(all.flatMap((c) => c.Mounts?.flatMap((m) => m.Name ?? []) ?? []));
@@ -165,12 +154,6 @@ async function find(): Promise<Heaps> {
 let heaps: { at: number; it: Promise<Heaps> } | null = null;
 const waste = (oldest: number) => { if (!heaps || Date.now() - heaps.at >= oldest) { const mine = { at: Date.now(), it: find() }; mine.it.catch(() => { if (heaps === mine) heaps = null; }); heaps = mine; } return heaps.it; };
 
-const safePath = (name: string) => name.split('/').map(encodeURIComponent).join('/');
-async function dropImage(id: string) {
-  const { RepoTags } = await get<{ RepoTags: string[] | null }>(`/images/${id}/json`);
-  // Never by force: Docker itself refuses when something uses it after all.
-  for (const name of RepoTags?.length ? RepoTags : [id]) await drop(`/images/${safePath(name)}`);
-}
 const DROPS: Record<Exclude<Waste, 'cache'>, (id: string) => Promise<unknown>> = { containers: (id) => drop(`/containers/${id}`), leftovers: dropImage, images: dropImage, networks: (id) => drop(`/networks/${id}`), volumes: (id) => drop(`/volumes/${encodeURIComponent(id)}`) };
 /** Deletes one by one what somebody saw and agreed to, as far as nothing uses it. Docker's own prune would also take what came to it since. */
 async function clean(parts: Partial<Record<Waste, string[]>>): Promise<Cleaned> {
@@ -212,6 +195,16 @@ async function logs(id: string, after?: string, before?: string) {
   return all.filter((l) => (!after || l.at > after) && (!before || l.at < before));
 }
 
+const IMAGE = /^sha256:[a-f0-9]{64}$/;
+/** What the page sent, when all of it has the right form. */
+function ordered(x: Record<string, unknown>): Order | null {
+  const port = (n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) < 65_536;
+  const list = (all: unknown, fits: (one: Record<string, unknown>) => boolean) => Array.isArray(all) && all.length <= 100 && all.every((one) => one && typeof one === 'object' && fits(one));
+  const fine = ['image', 'name', 'folder', 'to', 'settings'].every((k) => typeof x[k] === 'string') && IMAGE.test(x.image as string) && typeof x.near === 'boolean' && typeof x.always === 'boolean'
+    && list(x.ports, (p) => port(p.here) && port(p.inside) && (p.kind === 'tcp' || p.kind === 'udp')) && list(x.keeps, (k) => typeof k.volume === 'string' && typeof k.inside === 'string');
+  return fine ? (x as unknown as Order) : null;
+}
+
 /** Everything about Docker. `door` says whether somebody may come in. */
 export function dockerApi(door: (c: Context) => 'open' | 'locked' | null) {
   const app = new Hono();
@@ -226,19 +219,26 @@ export function dockerApi(door: (c: Context) => 'open' | 'locked' | null) {
   app.get('/look', (c) => trying(c, look));
   app.get('/state', (c) => trying(c, engine));
   app.get('/waste', (c) => trying(c, () => waste(c.req.query('new') === undefined ? 20_000 : 0)));
+  app.get('/stock', (c) => trying(c, stock));
+  app.get('/image', (c) => { const id = c.req.query('id') ?? ''; return IMAGE.test(id) ? trying(c, () => about(id)) : c.json({ error: 'Say which image.' }, 400); });
   app.get('/logs', (c) => {
     const { id = '', after, before } = c.req.query();
     if (!/^[a-f0-9]{12,64}$/.test(id) || [after, before].some((t) => t !== undefined && !TIME.test(t))) return c.json({ error: 'Say which container.' }, 400);
     return trying(c, async () => ({ lines: await logs(id, after, before) }));
   });
   app.post('/do', async (c) => {
-    const { what, id, project, parts } = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    const all = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    const { what, id, project, parts, name } = all;
     if (what === 'start-docker' || what === 'stop-docker' || what === 'restart-docker') return trying(c, async () => { latest = null; await power(what.slice(0, -7) as 'start' | 'stop' | 'restart'); });
     if (what === 'clean') {
       const asked = Object.entries((parts ?? {}) as Record<string, unknown>);
       if (!asked.length || !asked.every(([part, ids]) => (WASTES as readonly string[]).includes(part) && Array.isArray(ids) && ids.every((i) => typeof i === 'string'))) return c.json({ error: 'Say what to clean up.' }, 400);
       return trying(c, () => clean(parts as Partial<Record<Waste, string[]>>));
     }
+    const changed = (work: () => Promise<object | void>) => trying(c, async () => { try { return await work(); } finally { latest = null; heaps = null; } });
+    if (what === 'run') { const order = ordered(all); return order ? changed(() => run(order)) : c.json({ error: 'Say what to run.' }, 400); }
+    if (what === 'delete-image') return typeof id === 'string' && IMAGE.test(id) ? changed(() => removeImage(id)) : c.json({ error: 'Say which image.' }, 400);
+    if (what === 'download' || what === 'forget' || what === 'delete-volume') return typeof name === 'string' && name ? changed(async () => ({ download, forget, 'delete-volume': removeVolume })[what](name)) : c.json({ error: 'Say which one.' }, 400);
     if (!['start', 'stop', 'restart', 'delete'].includes(what as string) || (typeof id === 'string') === (typeof project === 'string')) return c.json({ error: 'Say what to do, and with which container.' }, 400);
     return trying(c, () => act(what as What, { id, project }));
   });

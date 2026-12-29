@@ -32,6 +32,7 @@ export function Doing({ title, does, off, children, onClose, onDo }: { title: st
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useLayoutEffect(() => { if (!el.current!.open) el.current!.showModal(); }, []);
+  useEffect(() => { if (error) el.current?.querySelector('.failure')?.scrollIntoView({ block: 'nearest' }); }, [error]);
   const submit = async (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); setBusy(true); setError(null); try { await onDo(e.currentTarget); } catch (problem) { setError((problem as Error).message); setBusy(false); } };
   return (
     <dialog ref={el} className="doing" aria-label={title} onClose={onClose}>
