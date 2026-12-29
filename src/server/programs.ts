@@ -64,6 +64,9 @@ export const isMac = (file: string) => /^\/(System\/(?!Applications\/|Volumes\/P
 type Owner = Pick<Program, 'id' | 'name' | 'of' | 'kind' | 'app'>;
 export interface World { processes: Map<number, Process>; of: Map<number, number>; running: Running[]; /** What begins here belongs to these. */ roots: Map<number, Owner>; /** The project that a program was started in, for those without an app. */ projects: Map<number, string>; user: number }
 const MAC = { id: 'mac', name: 'macOS itself', of: null, kind: 'mac', app: null } as const;
+const CLAUDE_CODE = { id: 'claude code', name: 'Claude Code', of: null, kind: 'other', app: null } as const;
+/** Its file is only called "claude", next to the app Claude, or by its version. */
+const isClaudeCode = (file: string) => plainName(file) === 'claude' || /\/claude\/versions\/[^/]+$/.test(file);
 /** Whose a process is. */
 export function ownerOf(world: World, pid: number): Owner {
   const me = world.processes.get(pid);
@@ -72,6 +75,7 @@ export function ownerOf(world: World, pid: number): Owner {
   const answers = world.processes.get(world.of.get(pid) ?? pid) ?? me;
   for (const one of [answers, me]) {
     if (isMac(one.file)) continue;
+    if (isClaudeCode(one.file)) return CLAUDE_CODE;
     const place = appOf(one.file);
     if (!place) continue;
     const open = world.running.find((r) => r.place === place);
@@ -152,7 +156,7 @@ export function grouped(world: World, amounts: Map<number, number>): Program[] {
   for (const [pid, amount] of amounts) {
     if (!amount || !world.processes.has(pid)) continue;
     const owner = ownerOf(world, pid);
-    const program = all.get(owner.id) ?? { ...owner, amount: 0, icon: owner.kind === 'app' ? `/api/computer/icon?of=${encodeURIComponent(owner.id)}` : null, canQuit: owner.kind === 'app' && toQuit(world, owner.id).length > 0 };
+    const program = all.get(owner.id) ?? { ...owner, amount: 0, icon: owner.kind === 'app' ? `/api/computer/icon?of=${encodeURIComponent(owner.id)}` : owner.id === CLAUDE_CODE.id ? '/claude-code.svg' : null, canQuit: owner.kind === 'app' && toQuit(world, owner.id).length > 0 };
     program.amount += amount;
     all.set(owner.id, program);
   }

@@ -68,6 +68,13 @@ describe('whose a program is', () => {
     const list = grouped(world, new Map([...processes.values()].map((p) => [p.pid, p.cpu])));
     expect(list.map((p) => [p.name, p.amount, p.canQuit])).toEqual([['shop', 128, false], ['redis', 64, false], ['One', 48, false], ['Browser', 14, true], ['Tunnel', 3, false], ['macOS itself', 2, false]]);
   });
+  it('tells Claude Code from the app Claude', () => {
+    const files = ['/Applications/Claude.app/Contents/MacOS/Claude', '/Users/me/Library/Application Support/Claude/claude-code/2.1/x/claude.app/Contents/MacOS/claude', '/Users/me/.local/bin/claude', '/Users/me/.local/share/claude/versions/2.1.3', 'claude'];
+    const all = processesIn(files.map((file, i) => `${i + 1} 0 501 1 Mon Dec 28 10:00:00 2026 ${file}`).join('\n'));
+    const claude = { pid: 1, name: 'Claude', id: 'x', policy: 0, place: '/Applications/Claude.app' };
+    const list = grouped({ processes: all, of: new Map(), user: 501, projects: new Map([[5, '/Users/me/Projects/shop']]), running: [claude], roots: new Map() }, new Map([...all.keys()].map((pid) => [pid, 1])));
+    expect(list.map((p) => [p.name, p.amount, p.icon?.split('?')[0], p.canQuit])).toEqual([['Claude Code', 4, '/claude-code.svg', false], ['Claude', 1, '/api/computer/icon', true]]);
+  });
   it('asks nobody to quit but apps that people opened', () => {
     expect(toQuit(world, '/Applications/Browser.app').map((a) => a.pid)).toEqual([10]);
     for (const none of ['/System/Library/CoreServices/Finder.app', '/Applications/Tunnel.app', '/Applications/Hidden.app', '/Applications/Other.app', 'mac', '']) expect([none, toQuit(world, none)]).toEqual([none, []]);

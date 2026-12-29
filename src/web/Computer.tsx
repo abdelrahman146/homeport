@@ -97,7 +97,7 @@ function Face({ program, apps }: { program: Pick<Program, 'kind' | 'name' | 'ico
   const [broken, setBroken] = useState(false);
   const { kind, name } = program;
   const picture = kind === 'homeport' ? '/icon-192.png' : program.app ? (apps.find((a) => a.id === program.app)?.icon ?? null) : program.icon;
-  const sign: Drawn | null = kind === 'terminals' ? 'terminal' : kind === 'other' ? 'code' : kind === 'mac' ? 'desktop' : null;
+  const sign: Drawn | null = kind === 'terminals' ? 'terminal' : kind === 'other' && !program.icon ? 'code' : kind === 'mac' ? 'desktop' : null;
   return <span className="icon" data-kind={kind} aria-hidden="true">{sign ? <span className="glyph"><Draw it={sign} /></span> : picture && !broken ? <img src={picture} alt="" draggable={false} onError={() => setBroken(true)} /> : <Letter of={name} />}</span>;
 }
 
