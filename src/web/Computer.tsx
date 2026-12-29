@@ -65,9 +65,9 @@ function drawn(line: Line, most: number, w: number, h: number) {
 }
 /** Two or three numbers are no line yet, only a speck. */
 const Small = ({ line, most }: { line: Line; most: number }) => line.filter((v) => v !== null).length > 2 && <svg className="spark" viewBox="0 0 72 26" preserveAspectRatio="none" aria-hidden="true"><path d={drawn(line, most, 72, 26).path} /></svg>;
-const topOf = (line: Line, least: number) => { const most = Math.max(least, ...line.map((v) => v ?? 0)); const step = 10 ** Math.floor(Math.log10(most)); return [1, 2, 5, 10].map((n) => n * step).find((n) => n >= most)!; };
+export const topOf = (line: Line, least: number) => { const most = Math.max(least, ...line.map((v) => v ?? 0)); const step = 10 ** Math.floor(Math.log10(most)); return [1, 2, 5, 10].map((n) => n * step).find((n) => n >= most)!; };
 
-function Chart({ line, past, most, say, name }: { line: Line; past: Past; most: number; say: (v: number) => string; name: string }) {
+export function Chart({ line, past, most, say, name }: { line: Line; past: Pick<Past, 'until' | 'step'>; most: number; say: (v: number) => string; name: string }) {
   const time = useTime();
   const [at, setAt] = useState<number | null>(null);
   const { path, area } = drawn(line, most, 600, 160);

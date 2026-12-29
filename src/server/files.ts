@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import type { Readable } from 'node:stream';
 import { type Context, Hono } from 'hono';
 import { ZipFile } from 'yazl';
 import { type Item, type Listing, type Place, type Places, showsAs } from '../shared/files.ts';
-import { Refused, give, guard, home, inTurn, isIn, isThere, mac, movable, nameOf, run, said, several, trash, upload, whole } from './disk.ts';
+import { Refused, body, give, guard, home, inTurn, isIn, isThere, mac, movable, nameOf, run, said, saved, several, trash, upload, whole } from './disk.ts';
 import { favourites } from './favourites.ts';
 import { log } from './log.ts';
 import { measure, showPicture } from './previews.ts';
@@ -77,12 +77,6 @@ const TYPES: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', csv: 'text/csv; charset=utf-8', zip: 'application/zip',
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', flac: 'audio/flac', aif: 'audio/aiff', aiff: 'audio/aiff', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg',
 };
-/** Always saved and never shown as a page: a file could hold a page that acts in the name of the admin. */
-const saved = (name: string, type = 'application/octet-stream') => ({
-  'Content-Type': type, 'Content-Disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
-  'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'no-store',
-});
-const body = (stream: Readable) => Readable.toWeb(stream) as ReadableStream;
 
 async function sendFile(c: Context, file: string, size: number, changed: number) {
   const headers: Record<string, string> = { ...saved(path.basename(file), TYPES[path.extname(file).slice(1).toLowerCase()]), 'Accept-Ranges': 'bytes', ETag: `"${size}-${Math.round(changed)}"` };

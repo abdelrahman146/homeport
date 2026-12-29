@@ -64,6 +64,36 @@ export async function ask(address: string, options?: Ask) {
   if (!socket) throw new Error('Docker is not running.');
   return request(socket, prefix + address, options);
 }
+/** The answer itself, to be read while it comes. Whoever asks has to read all of it, or end it. */
+export async function open(address: string, { method = 'GET', timeout = 30_000 }: Ask = {}): Promise<http.IncomingMessage> {
+  const { socket } = await where(60_000 * 5);
+  if (!socket) throw new Error('Docker is not running.');
+  const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
+    let answered = false; // after that it may take as long as a phone needs to download it
+    const req = http.request({ socketPath: socket, path: prefix + address, method, headers: { Host: 'docker' }, timeout }, (r) => { answered = true; resolve(r); });
+    req.on('timeout', () => { if (!answered) req.destroy(new Error('Docker does not answer.')); }).on('error', reject).end();
+  });
+  if (res.statusCode! < 400) return res;
+  let why = ''; for await (const part of res) why += String(part);
+  try { why = (JSON.parse(why) as { message: string }).message; } catch { /* as it is */ }
+  throw new Refused(res.statusCode!, why || 'Docker says no.');
+}
+/** Docker sends pieces of both outputs of a program, each with its length in front. One with a terminal sends plain text, and then this is null. */
+export function outputsOf(all: Buffer): [out: Buffer, wrong: Buffer] | null {
+  const split = (at: number) => all.length - at >= 8 && all[at]! <= 2 && all[at + 1] === 0 && all[at + 2] === 0 && all[at + 3] === 0;
+  if (all.length && !split(0)) return null;
+  const parts: [Buffer[], Buffer[]] = [[], []];
+  for (let at = 0; split(at);) { const size = all.readUInt32BE(at + 4); parts[all[at] === 2 ? 1 : 0].push(all.subarray(at + 8, at + 8 + size)); at += 8 + size; }
+  return [Buffer.concat(parts[0]), Buffer.concat(parts[1])];
+}
+/** Runs a program inside of a container that is running, and waits for its end. */
+export async function runIn(id: string, Cmd: string[], timeout = 15_000): Promise<{ code: number; out: Buffer }> {
+  const { Id } = JSON.parse(String(await ask(`/containers/${id}/exec`, { method: 'POST', body: { AttachStdout: true, AttachStderr: true, User: '0', WorkingDir: '/', Cmd } }))) as { Id: string };
+  const said = await ask(`/exec/${Id}/start`, { method: 'POST', body: { Detach: false, Tty: false }, timeout, most: 64e6 });
+  let how = { ExitCode: null as number | null };
+  for (let i = 0; i < 20 && how.ExitCode === null; i++) { if (i) await new Promise((r) => setTimeout(r, 25)); how = await get(`/exec/${Id}/json`); } // it can say so a moment later
+  return { code: how.ExitCode ?? 0, out: outputsOf(said)?.[0] ?? Buffer.alloc(0) };
+}
 export const get = async <T>(address: string, options?: Ask) => JSON.parse(String(await ask(address, options))) as T;
 export const drop = (address: string) => ask(address, { method: 'DELETE', timeout: 10 * 60_000 });
 /** Docker's own words, where they help, and plainer ones where they do not. */
@@ -81,9 +111,12 @@ export function plain(error: unknown) {
 }
 
 /** What Docker says about a container. It often says null where nothing is in a list. */
-export interface Listed { Id: string; Names: string[] | null; Image: string; ImageID: string; State: string; Status: string; Labels: Record<string, string> | null; Ports: { IP?: string; PrivatePort: number; PublicPort?: number; Type: string }[] | null; Mounts?: { Type: string; Name?: string }[] | null; NetworkSettings?: { Networks: Record<string, { NetworkID: string }> | null } | null }
+export interface Listed { Id: string; Names: string[] | null; Image: string; ImageID: string; State: string; Status: string; Labels: Record<string, string> | null; Ports: { IP?: string; PrivatePort: number; PublicPort?: number; Type: string }[] | null; Mounts?: { Type: string; Name?: string; Destination?: string }[] | null; Created?: number; NetworkSettings?: { Networks: Record<string, { NetworkID: string }> | null } | null }
 export const nameOf = (c: Listed) => (c.Names?.[0] ?? c.Id.slice(0, 12)).replace(/^\//, '');
-export const everything = () => get<Listed[]>('/containers/json?all=1');
+/** Marks the helpers of Homeport itself: see inside.ts. Nobody else has to see them. */
+export const HELPER = 'homeport.helper';
+export const helpers = async () => (await get<Listed[]>('/containers/json?all=1')).filter((c) => c.Labels?.[HELPER]);
+export const everything = async () => (await get<Listed[]>('/containers/json?all=1')).filter((c) => !c.Labels?.[HELPER]);
 export const usesImage = (c: Listed, image: { Id: string; RepoTags: string[] | null }) => c.ImageID === image.Id || !!image.RepoTags?.includes(c.Image);
 export const usesVolume = (c: Listed, name: string) => !!c.Mounts?.some((m) => m.Name === name);
 
@@ -120,6 +153,13 @@ export async function engine(): Promise<{ state: DockerState; control: boolean; 
   if (moving) return is(moving);
   const status = control ? await said(found) : '';
   return is(status === 'starting' || status === 'stopping' ? status : 'stopped');
+}
+
+/** The same without Docker Desktop's own word, which takes long. For what asks again and again although nobody looks. */
+export async function quickly(): Promise<DockerState> {
+  if (moving) return moving;
+  const { socket } = await where(5 * 60_000);
+  return socket && (await awake(socket)) ? 'running' : 'stopped';
 }
 
 async function begin(what: 'start' | 'stop' | 'restart', { cli, env, socket }: Found) {

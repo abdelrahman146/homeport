@@ -9,6 +9,15 @@ export const asker = (part: string) => async <T,>(what: string, json?: object): 
   if (!answer.ok) throw new Failed(answer.status, ((await answer.json().catch(() => ({}))) as { error?: string }).error ?? 'Something went wrong.');
   return (await answer.json()) as T;
 };
+/** Lets the browser save what is at an address. It would not say why that failed, so ask before. */
+export function fetchFile(href: string) {
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = '';
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
 export const things = (n: number, what = 'item') => `${n} ${what}${n === 1 ? '' : 's'}`;
 export const abc = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 

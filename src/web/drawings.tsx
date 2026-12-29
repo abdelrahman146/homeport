@@ -23,7 +23,8 @@ const COLORS: [string, RegExp][] = [
   ['#3f9793', /^(jpe?g|png|gif|webp|heic|svg|tiff?|raw|dng|psd|ico|avif)$/], ['#8b6fe0', /^(mov|mp4|m4v|mkv|avi|webm)$/], ['#d9669f', /^(mp3|m4a|wav|aac|flac|aiff?|ogg)$/], ['#d9505f', /^pdf$/], ['#4f9455', /^(csv|xlsx?|numbers|tsv)$/],
   ['#4680d2', /^(docx?|pages|key|pptx?|rtf|odt)$/], ['#a67c3d', /^(zip|gz|tgz|tar|rar|7z|dmg|pkg|iso)$/],
 ];
-/** A folder, or a sheet with the end of the name on it. The colour of folders is defined in Files.tsx. */
+export const FolderColour = () => <svg className="defs" aria-hidden="true"><linearGradient id="folder-front" x2="0" y2="1"><stop stopColor="#ffb98f" /><stop offset="1" stopColor="#ff8d50" /></linearGradient></svg>;
+/** A folder, or a sheet with the end of the name on it. Their colour has to be somewhere on the page: see FolderColour. */
 export const Picture = memo(function Picture({ name, folder }: { name: string; folder: boolean }) {
   if (folder) return <svg className="kind" viewBox="0 0 48 48" aria-hidden="true"><path d="M5 14a4 4 0 0 1 4-4h9a4 4 0 0 1 3 1.400L23.500 14H39a4 4 0 0 1 4 4v14H5Z" fill="#c9602c" /><rect x="5" y="17.500" width="38" height="22" rx="4.200" fill="url(#folder-front)" /></svg>;
   const ext = /[^.]\.(\w{1,5})$/.exec(name)?.[1]?.toLowerCase() ?? '';

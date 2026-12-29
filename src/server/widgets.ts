@@ -10,6 +10,7 @@ import type { AppConfig, Config } from './config.ts';
 import { Refused, explain, guard, inTurn, isIn, said, whole } from './disk.ts';
 import { NOTES } from './notes.ts';
 import { Overtaken, readText, saveText } from './text.ts';
+import { inShort } from './watch.ts';
 
 type Door = 'open' | 'locked' | null;
 /** More than fits on the largest screen, and little enough to send again and again. */
@@ -101,7 +102,7 @@ const asking = new Map<string, { at: number; what: Promise<Widget> }>();
 const KEPT = 1500;
 
 /** Everything under /api/widgets. A widget shows no more than the window it belongs to. */
-export function widgetsApi(may: (c: Context) => Door, doors: Record<'computer' | 'notes' | 'files', (c: Context) => Door>, config: () => Config) {
+export function widgetsApi(may: (c: Context) => Door, doors: Record<'computer' | 'docker' | 'notes' | 'files', (c: Context) => Door>, config: () => Config) {
   const app = new Hono();
   const only = (door: Door) => { if (door !== 'open') throw new Refused(403, 'This is turned off.'); };
   const noteFrom = (c: Context, given: string) => {
@@ -114,6 +115,7 @@ export function widgetsApi(may: (c: Context) => Door, doors: Record<'computer' |
   const allowed = (c: Context, id: string): (() => Promise<Widget>) => {
     const it = partsOf(id);
     if (it?.kind === 'computer') { only(doors.computer(c)); return async () => ({ kind: 'computer', ...(await glance(config())) }); }
+    if (it?.kind === 'docker') { only(doors.docker(c)); return async () => ({ kind: 'docker', ...(await inShort()) }); }
     if (it?.kind === 'note') { const file = noteFrom(c, it.of); return async () => ({ kind: 'note', rows: rowsOf((await readText(file)).text, titleOf(file)) }); }
     if (it?.kind === 'folder') { only(doors.files(c)); return async () => ({ kind: 'folder', files: await newest(whole(it.of)) }); }
     const { apps } = config();

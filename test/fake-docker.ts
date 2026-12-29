@@ -3,9 +3,11 @@ import http from 'node:http';
 import path from 'node:path';
 
 /** A Docker that only pretends, so that no test ever reaches the real one. It answers as Docker 29 does. */
-export interface Box { id: string; name: string; image: string; project?: string; service?: string; needs?: string; file?: string; state: 'running' | 'exited' | 'paused' | 'created' | 'restarting'; code: number; since: number; port?: [here: number, inside: number, ip?: string]; cpu: number; memory: number; volumes?: string[]; network?: string; size: number; tty?: boolean; shell?: boolean; /** Ends with this code when it is told to stop. */ ends?: number; logs: [at: number, text: string, stream?: 1 | 2][]; /** What it was made with. */ made?: Made }
+export interface Box { id: string; name: string; image: string; project?: string; service?: string; needs?: string; file?: string; state: 'running' | 'exited' | 'paused' | 'created' | 'restarting'; code: number; since: number; port?: [here: number, inside: number, ip?: string]; cpu: number; memory: number; volumes?: string[]; network?: string; size: number; tty?: boolean; shell?: boolean; /** Ends with this code when it is told to stop. */ ends?: number; logs: [at: number, text: string, stream?: 1 | 2][]; /** What it was made with. */ made?: Made; files?: Tree; env?: string[]; command?: string[]; labels?: Record<string, string>; policy?: string; /** How often it was started again. */ again?: number; full?: boolean; /** Somebody else sent it this signal. */ told?: number }
+/** What is in it, by path. Null is an empty folder, and an arrow leads to something else. */
+export type Tree = Record<string, string | Buffer | null | { to: string } | { special: true }>;
 export interface Pic { id: string; tags: string[]; size: number; ports?: string[]; keeps?: string[]; /** Where an old one came from. */ from?: string; /** Others are built on it. */ under?: boolean }
-export interface Made { Image: string; Env: string[]; OpenStdin: boolean; ExposedPorts: Record<string, object>; HostConfig: { PortBindings: Record<string, { HostIp: string; HostPort: string }[]>; Mounts: { Type: string; Source: string; Target: string }[]; RestartPolicy: { Name: string } } }
+export interface Made { Image: string; Env: string[]; OpenStdin: boolean; ExposedPorts: Record<string, object>; Labels?: Record<string, string>; HostConfig: { PortBindings?: Record<string, { HostIp: string; HostPort: string }[]>; Mounts: { Type: string; Source: string; Target: string }[]; RestartPolicy: { Name: string } } }
 /** What can be downloaded: its layers, and what goes wrong with it. */
 export interface Afar { layers: number[]; ports?: string[]; keeps?: string[]; status?: number; error?: string }
 const hash = (text: string) => Buffer.from(text.padEnd(32, '.')).toString('hex').slice(0, 64);
@@ -16,11 +18,26 @@ const textOf = async (req: http.IncomingMessage) => { let text = ''; for await (
 const nano = (at: number) => new Date(at).toISOString().replace('Z', '000000Z');
 const ago = (ms: number) => { const m = Math.floor(ms / 60_000); return m < 1 ? 'Less than a second' : m < 60 ? `${m} minutes` : `${Math.floor(m / 60)} hours`; };
 
+/** One thing as it stands in an archive. Names that are too long stand in a part of their own before it. */
+export function packed(name: string, what: Tree[string]): Buffer {
+  const body = typeof what === 'string' ? Buffer.from(what) : Buffer.isBuffer(what) ? what : Buffer.alloc(0);
+  const type = what === null ? '5' : what && typeof what === 'object' && 'to' in what ? '2' : what && typeof what === 'object' && 'special' in what ? '6' : '0';
+  const part = (title: string, kind: string, inside: Buffer, link = '') => {
+    const head = Buffer.alloc(512); head.write(title.slice(0, 100), 0); head.write('0000644\0', 100); head.write(`${inside.length.toString(8).padStart(11, '0')}\0`, 124); head.write(`${(1767322800).toString(8).padStart(11, '0')}\0`, 136); head.write(kind, 156); head.write(link, 157); head.write('ustar\x0000', 257);
+    head.write('        ', 148); head.write(`${head.reduce((n, x) => n + x, 0).toString(8).padStart(6, '0')}\0 `, 148);
+    return Buffer.concat([head, inside, Buffer.alloc((512 - (inside.length % 512)) % 512)]);
+  };
+  const whole = `${name}${what === null ? '/' : ''}`; const link = type === '2' ? (what as { to: string }).to : '';
+  const said = ` path=${whole}\n`; const length = Buffer.byteLength(said); const all = length + String(length + String(length).length).length;
+  return Buffer.concat([...(Buffer.byteLength(whole) > 100 ? [part('PaxHeaders/x', 'x', Buffer.from(`${all}${said}`))] : []), part(whole, type, body, link)]);
+}
+
 export class FakeDocker {
   readonly dir: string; readonly cli: string;
-  boxes: Box[] = []; pictures: Pic[] = []; volumes: { name: string; size: number }[] = []; networks: { id: string; name: string; labels?: Record<string, string> }[] = []; cache: { size: number; used?: boolean }[] = [];
+  boxes: Box[] = []; pictures: Pic[] = []; volumes: { name: string; size: number; files?: Tree }[] = []; networks: { id: string; name: string; labels?: Record<string, string> }[] = []; cache: { size: number; used?: boolean }[] = [];
   /** How long starting and stopping takes, and what was asked for, in order. */
   slow = 0; afar: Record<string, Afar> = {}; asked: string[] = []; problem: string | null = null; /** Says that it started, and did not. */ idle = false;
+  private runs: { b: Box; Cmd: string[] }[] = [];
   private socket: http.Server | null = null; private readonly control: http.Server; private ticks = 1e12;
   constructor(dir: string) {
     this.dir = dir; this.cli = path.join(dir, 'docker');
@@ -60,10 +77,19 @@ export class FakeDocker {
     this.pictures.push(picture(`${name} ${this.asked.length}`, [name], it.layers.reduce((n, l) => n + l, 0) * 3, { ports: it.ports, keeps: it.keeps }));
     await line({ status: `Status: Downloaded newer image for ${name}` }, 0); res.end();
   }
+  private placeOf(b: Box, i: number) { return b.made?.HostConfig.Mounts.filter((m) => m.Type === 'volume')[i]?.Target ?? (i ? `/data${i}` : '/data'); }
+  /** Everything in a container, with what its volumes add to it. The folders in between are there too. */
+  private treeOf(b: Box) {
+    const all: Tree = { '/': null, ...b.files };
+    for (const [i, name] of (b.volumes ?? []).entries()) { const at = this.placeOf(b, i); all[at] = null; for (const [p, what] of Object.entries(this.volumes.find((v) => v.name === name)?.files ?? {})) all[at + p] = what; }
+    for (const p of Object.keys(all)) for (let up = path.posix.dirname(p); up !== '/'; up = path.posix.dirname(up)) all[up] ??= null;
+    return all;
+  }
+  private follow(tree: Tree, at: string): string { for (let i = 0; i < 5; i++) { const parts = at.split('/').filter(Boolean); let now = ''; let moved = false; for (const [k, part] of parts.entries()) { const what = tree[`${now}/${part}`]; if (what && typeof what === 'object' && 'to' in what) { at = path.posix.resolve(now || '/', what.to, ...parts.slice(k + 1)); moved = true; break; } now += `/${part}`; } if (!moved) return at; } return at; }
   private listed(b: Box) {
     const status = { running: `Up ${ago(Date.now() - b.since)}`, paused: `Up ${ago(Date.now() - b.since)} (Paused)`, exited: `Exited (${b.code}) ${ago(Date.now() - b.since)} ago`, created: 'Created', restarting: `Restarting (${b.code}) 2 seconds ago` }[b.state];
     const label = (name: string, value: string | undefined) => (value === undefined ? {} : { [`com.docker.compose.${name}`]: value });
-    return { Id: b.id, Names: [`/${b.name}`], Image: b.image, ImageID: this.pictures.find((p) => p.tags.includes(b.image))?.id ?? `sha256:${hash(b.image)}`, State: b.state, Status: status, SizeRw: b.size, Labels: { ...label('project', b.project), ...label('service', b.service), ...label('depends_on', b.needs), ...label('project.config_files', b.file) }, Ports: b.port && b.state === 'running' ? [b.port[2] ?? '0.0.0.0', '::'].slice(0, b.port[2] ? 1 : 2).map((IP) => ({ IP, PrivatePort: b.port![1], PublicPort: b.port![0], Type: 'tcp' })) : null, Mounts: b.volumes?.map((Name) => ({ Type: 'volume', Name })) ?? null, NetworkSettings: { Networks: { [b.network ?? 'bridge']: { NetworkID: b.state === 'running' ? hash(b.network ?? 'bridge') : '' } } } };
+    return { Id: b.id, Names: [`/${b.name}`], Image: b.image, ImageID: this.pictures.find((p) => p.tags.includes(b.image))?.id ?? `sha256:${hash(b.image)}`, State: b.state, Status: status, SizeRw: b.size, Created: Math.floor(b.since / 1000), Labels: { ...b.labels, ...label('project', b.project), ...label('service', b.service), ...label('depends_on', b.needs), ...label('project.config_files', b.file) }, Ports: b.port && b.state === 'running' ? [b.port[2] ?? '0.0.0.0', '::'].slice(0, b.port[2] ? 1 : 2).map((IP) => ({ IP, PrivatePort: b.port![1], PublicPort: b.port![0], Type: 'tcp' })) : null, Mounts: b.volumes?.map((Name, i) => ({ Type: 'volume', Name, Source: `/var/lib/docker/volumes/${Name}/_data`, Destination: this.placeOf(b, i), RW: true })) ?? null, NetworkSettings: { Networks: { [b.network ?? 'bridge']: { NetworkID: b.state === 'running' ? hash(b.network ?? 'bridge') : '' } } } };
   }
   private async answer(req: http.IncomingMessage, res: http.ServerResponse) {
     const url = new URL(req.url!, 'http://docker'); const at = url.pathname.replace(/^\/v[\d.]+/, ''); const { method } = req; const q = url.searchParams;
@@ -86,21 +112,35 @@ export class FakeDocker {
       for (const m of made.HostConfig.Mounts) if (m.Type === 'bind' && !fs.existsSync(m.Source)) return no(400, `invalid mount config for type "bind": bind source path does not exist: ${m.Source}`);
       const volumes = made.HostConfig.Mounts.filter((m) => m.Type === 'volume').map((m) => m.Source);
       for (const v of volumes) if (!this.volumes.some((x) => x.name === v)) this.volumes.push({ name: v, size: 0 });
-      const [[inside, here] = []] = Object.entries(made.HostConfig.PortBindings).map(([k, v]) => [parseInt(k, 10), v[0]!] as const);
-      const b = box(called, { image: made.Image, state: 'created', volumes, size: 0, made, logs: [[Date.now(), `${called} is ready`]], ...(here && { port: [Number(here.HostPort), inside!, here.HostIp || undefined] }) });
+      const [[inside, here] = []] = Object.entries(made.HostConfig.PortBindings ?? {}).map(([k, v]) => [parseInt(k, 10), v[0]!] as const);
+      const b = box(called, { image: made.Image, state: 'created', volumes, size: 0, made, labels: made.Labels, logs: [[Date.now(), `${called} is ready`]], ...(here && { port: [Number(here.HostPort), inside!, here.HostIp || undefined] }) });
       this.boxes.push(b); this.keep();
       return say({ Id: b.id, Warnings: [] }, 201);
     }
+    if (at === '/info') return say({ NCPU: 8, MemTotal: 8 * 2 ** 30 });
+    if (at === '/events') { const { container: [id] = [] } = JSON.parse(q.get('filters')!) as { container?: string[] }; const it = this.boxes.find((x) => x.id === id); res.end(it?.told ? `${JSON.stringify({ Type: 'container', Action: 'kill', Actor: { ID: id, Attributes: { signal: String(it.told) } } })}\n` : ''); return; }
+    const run = /^\/exec\/(\w+)\/(start|json)$/.exec(at);
+    if (run) {
+      const { b, Cmd } = this.runs[Number(run[1])]!; const tree = this.treeOf(b); const place = this.follow(tree, Cmd.at(-1)!); const folder = tree[place] === null;
+      if (run[2] === 'json') return say({ ExitCode: !b.shell ? 127 : folder ? 0 : 98 });
+      const mode = (what: Tree[string]) => (what === null ? '41ed' : typeof what === 'string' || Buffer.isBuffer(what) ? '81a4' : what && 'to' in what ? 'a1ff' : '11a4');
+      const own = Object.keys(tree).filter((p) => p !== '/' && path.posix.dirname(p) === place);
+      const line = (p: string, what: Tree[string]) => `${mode(what)} ${typeof what === 'string' || Buffer.isBuffer(what) ? Buffer.byteLength(what) : 4096} 1767000000 ${path.posix.basename(p)}\n`;
+      const text = Buffer.from(b.shell && folder ? `${own.map((p) => line(p, tree[p]!)).join('')}//\n${own.flatMap((p) => { const end = tree[this.follow(tree, p)]; return end === undefined ? [] : [line(p, end)]; }).join('')}` : '');
+      const head = Buffer.from([1, 0, 0, 0, 0, 0, 0, 0]); head.writeUInt32BE(text.length, 4);
+      res.setHeader('Content-Type', 'application/vnd.docker.multiplexed-stream'); res.end(Buffer.concat([head, text]));
+      return;
+    }
     if (at === '/system/df') return say({ LayersSize: 0, Images: this.pictures.map((p) => ({ Id: p.id, RepoTags: p.tags.length ? p.tags : null, RepoDigests: null, Size: p.size, SharedSize: 0, Containers: users(p.id).length })), Containers: this.boxes.map((b) => ({ Id: b.id, SizeRw: b.size })), Volumes: this.volumes.map((v) => ({ Name: v.name, UsageData: { Size: v.size, RefCount: this.boxes.filter((b) => b.volumes?.includes(v.name)).length } })), BuildCache: this.cache.map((c, i) => ({ ID: `c${i}`, Description: 'RUN npm ci', Size: c.size, InUse: !!c.used, Shared: false })) });
     if (at === '/build/prune') { const SpaceReclaimed = this.cache.reduce((n, c) => n + (c.used ? 0 : c.size), 0); this.cache = this.cache.filter((c) => c.used); return say({ SpaceReclaimed }); }
-    const [, kind, name_ = '', what] = /^\/(containers|images|volumes|networks)\/(.+?)(?:\/(json|stats|logs|start|stop|restart|unpause))?$/.exec(at) ?? [];
+    const [, kind, name_ = '', what] = /^\/(containers|images|volumes|networks)\/(.+?)(?:\/(json|stats|logs|start|stop|restart|unpause|archive|exec))?$/.exec(at) ?? [];
     const name = decodeURIComponent(name_);
     if (kind === 'volumes') { if (this.boxes.some((b) => b.volumes?.includes(name))) return no(409, `remove ${name}: volume is in use`); this.volumes = this.volumes.filter((v) => v.name !== name); return done(); }
     if (kind === 'networks') { this.networks = this.networks.filter((n) => n.id !== name); return done(); }
     if (kind === 'images') {
       const p = this.pictures.find((x) => x.id === name || x.tags.includes(name));
       if (!p) return no(404, `No such image: ${name}`);
-      if (what === 'json') return say({ Id: p.id, RepoTags: p.tags, RepoDigests: null, Config: { ExposedPorts: p.ports && Object.fromEntries(p.ports.map((x) => [x, {}])), Volumes: p.keeps ? Object.fromEntries(p.keeps.map((x) => [x, {}])) : null } });
+      if (what === 'json') return say({ Id: p.id, RepoTags: p.tags, RepoDigests: null, Config: { Env: ['PATH=/usr/bin:/bin'], ExposedPorts: p.ports && Object.fromEntries(p.ports.map((x) => [x, {}])), Volumes: p.keeps ? Object.fromEntries(p.keeps.map((x) => [x, {}])) : null } });
       if (p.under) return no(409, `conflict: unable to delete ${name} (cannot be forced) - image has dependent child images`);
       if (users(p.id).length) return no(409, `conflict: unable to delete ${name} (must be forced) - image is being used by stopped container`);
       p.tags = p.tags.filter((t) => t !== name); if (!p.tags.length) this.pictures = this.pictures.filter((x) => x !== p);
@@ -110,8 +150,26 @@ export class FakeDocker {
     if (!b) return no(404, `No such container: ${name}`);
     const wait = () => new Promise((r) => setTimeout(r, this.slow));
     if (method === 'DELETE') { if (b.state === 'running') return no(409, `cannot remove container "/${b.name}": container is running: stop the container before removing or force remove`); await wait(); this.boxes = this.boxes.filter((x) => x !== b); this.keep(); return done(); }
-    if (what === 'json') return say({ Id: b.id, State: { ExitCode: b.code, OOMKilled: false, Error: '', StartedAt: b.state === 'created' ? '0001-01-01T00:00:00Z' : nano(b.since), FinishedAt: b.state === 'created' ? '0001-01-01T00:00:00Z' : nano(b.since) } });
+    if (what === 'json') return say({ Id: b.id, Created: nano(b.since), Image: this.listed(b).ImageID, Path: b.command?.[0] ?? 'node', Args: b.command?.slice(1) ?? ['server.js'], RestartCount: b.again ?? 0,
+      Config: { Image: b.image, Env: ['PATH=/usr/bin:/bin', ...(b.env ?? b.made?.Env ?? [])], User: '', WorkingDir: '/app', ExposedPorts: b.port && { [`${b.port[1]}/tcp`]: {} } },
+      HostConfig: { RestartPolicy: { Name: b.policy ?? 'no', MaximumRetryCount: 0 }, PortBindings: b.port && { [`${b.port[1]}/tcp`]: [{ HostIp: b.port[2] ?? '', HostPort: String(b.port[0]) }] }, Memory: 0 },
+      NetworkSettings: { Networks: { [b.network ?? 'bridge']: {} }, Ports: b.port && b.state === 'running' ? { [`${b.port[1]}/tcp`]: [b.port[2] ?? '0.0.0.0', '::'].slice(0, b.port[2] ? 1 : 2).map((HostIp) => ({ HostIp, HostPort: String(b.port![0]) })) } : {} }, Mounts: this.listed(b).Mounts ?? [],
+      State: { ExitCode: b.code, OOMKilled: !!b.full, Error: '', StartedAt: b.state === 'created' ? '0001-01-01T00:00:00Z' : nano(b.since), FinishedAt: b.state === 'created' ? '0001-01-01T00:00:00Z' : nano(b.since) } });
     if (what === 'stats') { this.ticks += 1e9; const p = this.ticks; return say({ cpu_stats: { cpu_usage: { total_usage: Math.round((p / 8) * (b.cpu / 100)) }, system_cpu_usage: p, online_cpus: 8 }, memory_stats: { usage: b.memory + 5 * M, limit: 8 * 2 ** 30, stats: { inactive_file: 5 * M } } }); }
+    if (what === 'exec') { if (b.state !== 'running') return no(409, `container ${b.id} is not running`); return say({ Id: String(this.runs.push({ b, Cmd: (JSON.parse(await textOf(req)) as { Cmd: string[] }).Cmd }) - 1) }, 201); }
+    if (what === 'archive') {
+      const tree = this.treeOf(b); const given = path.posix.resolve('/', q.get('path')!); const up = path.posix.dirname(given);
+      const place = given === '/' ? '/' : path.posix.join(this.follow(tree, up), path.posix.basename(given)); const it = tree[place];
+      if (it === undefined) return no(404, `Could not find the file ${given} in container ${b.id}`);
+      const link = it && typeof it === 'object' && 'to' in it ? this.follow(tree, place) : ''; const size = typeof it === 'string' || Buffer.isBuffer(it) ? Buffer.byteLength(it) : 4096;
+      res.setHeader('X-Docker-Container-Path-Stat', Buffer.from(JSON.stringify({ name: path.posix.basename(place) || '/', size, mode: it === null ? 0x800001ed : link ? 0x80001ff : it && typeof it === 'object' && 'special' in it ? 0x20001a4 : 0o644, mtime: '2026-01-02T03:04:05Z', linkTarget: link })).toString('base64'));
+      res.setHeader('Content-Type', 'application/x-tar');
+      if (method === 'HEAD') { res.end(); return; }
+      const base = path.posix.basename(place);
+      for (const p of Object.keys(tree).filter((x) => x === place || x.startsWith(place === '/' ? '/' : `${place}/`)).sort()) res.write(packed(`${base}${p === place ? '' : p.slice(place === '/' ? 0 : place.length)}`, tree[p]!));
+      res.end(Buffer.alloc(1024));
+      return;
+    }
     if (what === 'logs') {
       const [since, until] = [Number(q.get('since') ?? 0) * 1000, Number(q.get('until') ?? Infinity) * 1000];
       const lines = b.logs.filter(([t]) => t >= Math.floor(since) && t <= until).slice(-Number(q.get('tail')));

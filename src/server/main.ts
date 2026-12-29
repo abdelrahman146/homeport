@@ -8,11 +8,12 @@ import { closeComputer, watchComputer } from './computer.ts';
 import { type Config, parseConfig, readConfig } from './config.ts';
 import { log, pruneLogs } from './log.ts';
 import { drawnFor, logoProblem } from './logo.ts';
-import { watchForNews } from './news.ts';
+import { tell, watchForNews } from './news.ts';
 import { Gateway, dashboardPort, render } from './nginx.ts';
 import { PACKAGE_ROOT, ensureHome, paths, writeFileAtomic } from './paths.ts';
 import { namesOf, readTailnet } from './tailscale.ts';
 import { serveTerminal } from './terminal.ts';
+import { closeDocker, watchDocker } from './watch.ts';
 
 process.on('uncaughtException', (error) => { log.error('uncaught', { error }); });
 process.on('unhandledRejection', (error) => { log.error('unhandled', { error }); });
@@ -43,6 +44,7 @@ const refresh = () => (queue = queue.then(async () => {
   if ('config' in read) config = { ...read.config, port };
   terminal.check();
   watchComputer(config.computer);
+  if (config.docker) watchDocker((what) => tell({ by: 'docker', to: '/#docker', ...what }, () => config)); else closeDocker();
   let wrong = await gateway.apply(render(config, hosts()));
   if (wrong?.includes(`${path.sep}extra${path.sep}`)) {
     // A mistake in the user's own rules must not take everything else down.
@@ -101,6 +103,7 @@ async function stop() {
   server.closeAllConnections();
   terminal.close();
   closeComputer();
+  closeDocker();
   await gateway.stop();
   fs.rmSync(paths.state, { force: true });
   log.info('stopped');

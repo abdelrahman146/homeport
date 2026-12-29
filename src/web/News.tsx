@@ -115,7 +115,7 @@ export function Happened({ news, apps, picture, onNews, onOpen }: { news: News; 
   const [all, setAll] = useState(false);
   const [rules, setRules] = useState(false);
   const [wrong, setWrong] = useState<string | null>(null);
-  const names = (by: string): [string, string] => (by === 'computer' ? ['Computer', 'Battery, memory and storage'] : by === 'apps' ? ['Your apps', 'One of them stopped by itself'] : by === 'command' ? ['Commands', 'homeport tell'] : [apps.find((a) => `app:${a.id}` === by)?.name ?? by.slice(4), 'What the app wants to say']);
+  const names = (by: string): [string, string] => (by === 'computer' ? ['Computer', 'Battery, memory and storage'] : by === 'docker' ? ['Docker', 'A container stopped by itself'] : by === 'apps' ? ['Your apps', 'One of them stopped by itself'] : by === 'command' ? ['Commands', 'homeport tell'] : [apps.find((a) => `app:${a.id}` === by)?.name ?? by.slice(4), 'What the app wants to say']);
   const tick = (rule: Rule, where: 'here' | 'phone') => { const next = { ...rule, [where]: !rule[where] }; onNews({ ...news, rules: news.rules.map((r) => (r.by === rule.by ? next : r)) }); ask<News>('rule', next).then(onNews, (e: Error) => setWrong(e.message)); };
   return (
     <div className="happened">

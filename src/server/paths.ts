@@ -21,7 +21,7 @@ export const paths = {
   helpers: at('helpers'),
   nginx: at('nginx'), nginxConfig: at('nginx', 'nginx.conf'), extra: at('nginx', 'extra'),
   /** What Homeport remembers while it runs. Nothing in here has to be kept. */
-  run: at('run'), state: at('run', 'state.json'), secret: at('run', 'secret'), lastGood: at('run', 'last-good.yaml'), names: at('run', 'names.json'), nginxPid: at('run', 'nginx.pid'), past: at('run', 'past.json'),
+  run: at('run'), state: at('run', 'state.json'), secret: at('run', 'secret'), lastGood: at('run', 'last-good.yaml'), names: at('run', 'names.json'), nginxPid: at('run', 'nginx.pid'), past: at('run', 'past.json'), containers: at('run', 'containers.json'),
 };
 
 export function writeFileAtomic(file: string, text: string, mode = 0o600) {
@@ -67,8 +67,8 @@ admin:
 # open it, and quit programs from there.
 # computer: true
 
-# Docker, when it is on this computer: containers, their logs, a command line inside of them, and cleaning up. Only
-# the admin can open it.
+# Docker, when it is on this computer: containers, their logs and files, a command line inside of them, and cleaning
+# up. Only the admin can open it.
 # docker: true
 
 # Each app is served at /apps/<its key>/. For example:

@@ -142,9 +142,9 @@ export function newsApi(may: (c: Context) => boolean, config: () => Config) {
   app.use('*', async (c, next) => { if (!may(c)) return c.json({ error: 'Sign in first.' }, 401); c.header('Cache-Control', 'no-store'); await next(); });
   const said = async (c: Context) => ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   const news = (): News => {
-    const { told, quiet, devices } = all(); const { apps, computer } = config();
+    const { told, quiet, devices } = all(); const { apps, computer, docker } = config();
     // Every app in the config that has said something can be silenced, and so can the commands.
-    const by = [...(computer ? ['computer'] : []), 'apps', ...Object.keys(apps).map((id) => `app:${id}`).filter((id) => told.some((t) => t.by === id) || all().rules.some((r) => r.by === id)), ...(told.some((t) => t.by === 'command') || all().rules.some((r) => r.by === 'command') ? ['command'] : [])];
+    const by = [...(computer ? ['computer'] : []), ...(docker ? ['docker'] : []), 'apps', ...Object.keys(apps).map((id) => `app:${id}`).filter((id) => told.some((t) => t.by === id) || all().rules.some((r) => r.by === id)), ...(told.some((t) => t.by === 'command') || all().rules.some((r) => r.by === 'command') ? ['command'] : [])];
     return { told, quiet, rules: by.map(ruleOf), devices: devices.filter((d) => d.boss === bossOf(config())).map(({ id, name, since }) => ({ id, name, since })), key: keys().public };
   };
   app.get('/all', (c) => c.json(news()));

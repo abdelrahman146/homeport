@@ -7,7 +7,7 @@ import { Preview, type PreviewActs, Thumb } from './Preview.tsx';
 import { Switch } from './Settings.tsx';
 import { followWidget, putWidget, takeWidget, useArrangement } from './arrangement.ts';
 import { Draw, type Drawn, Picture } from './drawings.tsx';
-import { Doing, type Failed, Marked, Sheet, abc, asker, things } from './parts.tsx';
+import { Doing, type Failed, Marked, Sheet, abc, asker, fetchFile, things } from './parts.tsx';
 import { hourCycleOf, useSettings } from './settings.ts';
 import { uploads, useUploads } from './uploads.ts';
 import { useWindow } from './window.ts';
@@ -18,12 +18,7 @@ const look = (folder: string) => ask<Listing>(`list?${new URLSearchParams({ path
 async function download(paths: string[]) {
   const which = new URLSearchParams(paths.length === 1 ? { path: paths[0]! } : { bundle: (await ask<{ id: string }>('bundle', { paths })).id });
   await ask(`download?${which}&look=1`); // the browser itself would not say what is wrong
-  const a = document.createElement('a');
-  a.href = `/api/files/download?${which}`;
-  a.download = '';
-  document.body.append(a);
-  a.click();
-  a.remove();
+  fetchFile(`/api/files/download?${which}`);
 }
 
 // ---------- paths and words
@@ -422,7 +417,6 @@ export function Files({ open, wanted: asksFor, terminal, onTerminal, onNote, onC
   const acts: PreviewActs = { get: (name) => fetchThem([join(folder, name)]), rename: (item) => setAsked({ what: 'name', item: thing(item) }), move: (name) => setAsked({ what: 'move', paths: [join(folder, name)] }), trash: (name) => setAsked({ what: 'trash', paths: [join(folder, name)] }), menu: (item, e) => setAsked({ what: 'menu', item: thing(item), ...spot(e) }) };
   return (
     <section ref={frame} data-part="files" data-panel role="dialog" aria-label="Files" className="window files" inert={!open} onKeyDown={keys} data-over={over || undefined} {...drop}>
-      <svg className="defs" aria-hidden="true"><linearGradient id="folder-front" x2="0" y2="1"><stop stopColor="#ffb98f" /><stop offset="1" stopColor="#ff8d50" /></linearGradient></svg>
       <input ref={chooser} type="file" multiple hidden onChange={(e) => { put(e.target.files ?? []); e.target.value = ''; }} />
       <div className="behind" inert={!!large}>
       {phone ? (

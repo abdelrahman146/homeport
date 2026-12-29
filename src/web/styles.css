@@ -59,6 +59,7 @@ canvas, .fading { display: block; }
 .saying > div { min-width: 0; }
 .saying > i { flex: none; width: 2.4rem; height: 2.4rem; display: grid; place-items: center; border-radius: 50%; color: var(--ink); background: color-mix(in srgb, #e0a020, transparent 45%); }
 .saying[data-fine] > i { color: var(--ink); background: color-mix(in srgb, #2f9e5b, transparent 62%); }
+.saying[data-off] > i { background: color-mix(in srgb, var(--ink), transparent 88%); }
 .saying svg { width: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .saying b { display: block; font-size: 1.25rem; line-height: 1.2; }
 .saying small { line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -294,7 +295,7 @@ button:disabled { cursor: default; }
 /* Files follow the theme. */
 .files { color: var(--ink); background: rgb(253 249 248 / 0.93); --soft: #5b4965; --well: rgb(60 30 70 / 0.09); font-weight: 600; }
 :root[data-theme='dark'] .files { background: rgb(24 15 35 / 0.8); --soft: #c9bcd4; --well: rgb(255 255 255 / 0.12); }
-.files .defs { position: absolute; width: 0; height: 0; }
+.defs { position: absolute; width: 0; height: 0; }
 .files .dots { stroke-width: 2.6; }
 .files .kind { width: 1.95rem; flex: none; stroke: none; filter: drop-shadow(0 1px 1.5px rgb(12 4 20 / 0.28)); }
 .files .kind text { font-family: 'Urbanist Variable', system-ui, sans-serif; }
@@ -900,6 +901,8 @@ button.does { background: var(--well); }
 }
 
 .notes { position: absolute; top: calc(env(safe-area-inset-top) + 3.1rem); left: 50%; translate: -50%; width: max-content; max-width: min(calc(100vw - 1.5rem), 34rem); display: grid; gap: 0.6rem; justify-items: center; pointer-events: none; }
+/* Where the two would meet, what the page says makes room for a notice. */
+@media (max-width: 84rem) { .notes { transition: translate 0.35s ease; } :root:has(.notice:not([inert])) .notes { translate: -50% 5.6rem; } }
 .notes p, dialog { color: var(--ink); background: var(--glass); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28), 0 1rem 2.5rem -0.5rem rgb(12 4 20 / 0.45); }
 .notes p { pointer-events: auto; padding: 0.7rem 1.2rem; border-radius: 1.4rem; font-weight: 600; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; animation: drop 0.45s cubic-bezier(0.3, 1.4, 0.5, 1); }
 @keyframes drop { from { transform: translateY(-1.5rem) scale(0.92); opacity: 0; } }
@@ -977,6 +980,12 @@ form .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; mar
 .print.shell { position: relative; display: flex; flex-direction: column; overflow: hidden; padding: 0.7rem 0.3rem 0.4rem 0.9rem; user-select: auto; -webkit-user-select: auto; } .shell .says .lines { margin: 0; }
 .closed { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.5rem 0.6rem 0.4rem 0; font: 600 0.9375rem var(--font), system-ui, sans-serif; } .closed button { min-height: 2.5rem; padding: 0 1rem; border-radius: 0.9rem; background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .inner-head a { color: var(--mark); font-weight: 700; text-underline-offset: 0.2em; } .rest { display: block; min-height: 2.4rem; margin: -0.4rem 0 0.4rem 2.9rem; font-weight: 700; font-size: 0.9375rem; color: var(--mark); }
+.path { display: flex; align-items: center; min-height: 2.75rem; gap: 0.6rem; } .path nav { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; font-weight: 700; } .path nav span { display: inline-flex; align-items: center; min-width: 0; } .path nav button { min-width: 0; min-height: 2.2rem; padding: 0 0.15rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; color: var(--mark); } .docker .path nav button:disabled { opacity: 1; color: var(--ink); } .path nav > button { padding-inline: 0 0.1rem; }
+.within .unit .kind { width: 1.95rem; } .within .boxes em { margin-inline-end: 0.2rem; } .within .print { margin: 0.6rem 0; max-height: none; overflow-x: auto; touch-action: auto; tab-size: 4; } .within .shown { display: block; max-width: 100%; margin: 0.6rem 0; border-radius: 1rem; background: repeating-conic-gradient(rgb(128 128 128 / 0.16) 0 25%, transparent 0 50%) 0 0 / 1.2rem 1.2rem; }
+.facts { margin: 0; line-height: 1.3; } .facts > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); align-items: center; gap: 0.2rem 1rem; min-height: 2.9rem; padding: 0.45rem 0; border-top: 1px solid var(--line); } .facts dt { color: var(--soft); font-weight: 600; overflow-wrap: anywhere; } .facts dd { margin: 0; min-width: 0; font-weight: 700; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; } .facts dd span { display: block; }
+.docker .facts + h4 { margin: 1.4rem 0 0.4rem; }
+.facts code, .typed dt { font: 500 0.875rem/1.5 'JetBrains Mono Variable', ui-monospace, Menlo, monospace; } .facts code { white-space: pre-wrap; } .docker .facts .does { display: block; margin: 0; } .docker .facts code + .does { margin-top: 0.4rem; } .docker .scrolls > .quiet { margin-top: 1.2rem; }
+.uses .chart + .much { margin-top: 1.4rem; }
 @media (hover: hover) { button.unit:not(:disabled):hover b { text-decoration: underline; text-underline-offset: 0.2em; text-decoration-thickness: 1px; } .sweep:hover { background: color-mix(in srgb, var(--well), var(--ink) 9%); } }
 @media (max-width: 619px) {
   .docker .mood { display: grid; grid-template-columns: 2.9rem minmax(0, 1fr) 2.75rem; padding: 0.4rem 0.6rem 1rem 1.25rem; } .docker .mood .tool { grid-area: 1 / 3; } .docker .mood h3 { font-size: 1.35rem; }
@@ -986,5 +995,6 @@ form .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; mar
   .docker .views { margin: 0 1.25rem 0.5rem; } .docker .views label > span { min-height: 2.5rem; }
   .docker .scrolls { padding-inline-end: 0.6rem; } .boxes li { min-height: 4.1rem; } .unit { min-height: 4rem; } .unit b { font-size: 1.0625rem; }
   .inner-head { padding: 0.3rem 0.6rem 0.8rem 0.8rem; } .inner-head h3 { font-size: 1.5rem; } .in-logs { margin: 0 1.25rem 0.6rem; height: 2.9rem; } .print { margin: 0 0.6rem 0.6rem; }
+  .facts > div { grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); min-height: 3.3rem; } .docker .path .tool, .within .tool { width: 2.75rem; height: 2.75rem; }
   .docker .of { padding: 0 1rem 0.6rem; font-size: 1.15rem; }
 }

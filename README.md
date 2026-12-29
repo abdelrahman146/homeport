@@ -129,6 +129,7 @@ await fetch(process.env.HOMEPORT_TELL, {
 Signed in as the admin, you can keep a few things in sight on the desktop. Choose them in the settings.
 
 - **Computer** says whether everything is fine, with battery and memory.
+- **Docker** says how many containers run, which one stopped with a mistake, and what they use. It needs `docker: true`.
 - **A note** shows its first lines. Things to do can be ticked off right there.
 - **A folder** shows what came last, with small pictures.
 - **Your own apps** can bring one.
@@ -140,6 +141,7 @@ Signed in as the admin, you can keep a few things in sight on the desktop. Choos
 Signed in as the admin, you are told when something happens. A notice drops out of the control centre, at the top right, and leaves again by itself. The control centre keeps the last ones, and there you also choose who may tell you.
 
 - **Computer** tells you when the battery, the memory or the storage runs out. It needs `computer: true`.
+- **Docker** tells you when a container stops by itself, or keeps stopping. One that you stopped is not mentioned. It needs `docker: true`.
 - **Your apps**, when one that Homeport started stops by itself.
 - **Each app** can [say something of its own](#how-an-app-can-tell-you-something).
 - **Commands**, for the end of something long:
@@ -257,9 +259,12 @@ For those who have Docker on this computer. The containers are listed by project
 - **Start, stop, restart and delete** one container or a whole project. A project starts in the order its compose file asks for. Deleting always asks first, and leaves volumes and images alone.
 - **Logs** go on as they are written. You can search them, and fetch earlier lines.
 - **A terminal inside a container**, when it has a shell.
+- **Files** shows what is inside a container, also when it is off. Text and pictures open right there, and files and whole folders can be downloaded. Nothing can be changed.
+- **Settings** shows how a container was made: its image, command, ports, volumes and its own settings. What looks like a password or a key stays hidden until you tap Show.
+- **Usage** shows its processor and memory over the last hour and the last day.
 - **Images** are listed with their size and what uses them. You can download one by its name, see how far it is, and stop it. Images that need an account are downloaded with `docker pull` in the terminal, and show up here too.
 - **Run** makes a container from an image. The name, the ports and the volumes are filled in as far as the image says what it needs, with ports that are free. You can add a folder of this computer and settings. Only this computer can reach the ports, unless you tick that other devices may too.
-- **Volumes** are listed with their size and what uses them. An image or a volume that is in use cannot be deleted.
+- **Volumes** are listed with their size and what uses them. A tap opens one and shows its files. For a volume that no container uses, Homeport makes a small container that is never started, and deletes it right after. An image or a volume that is in use cannot be deleted.
 - **Clean up** shows what nothing uses any more, and how much space it takes: containers that are off, old versions of images, the build cache and networks. Images and volumes are listed too, but are only deleted when you tick them, because what is saved in a volume is lost for good. Only what the list showed is deleted.
 - **Docker itself** can be started, stopped and restarted when it is Docker Desktop. Hold or right-click its icon for this and for Clean up. With another Docker, everything else works.
 

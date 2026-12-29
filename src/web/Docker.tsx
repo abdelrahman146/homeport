@@ -1,7 +1,8 @@
 import '@fontsource-variable/jetbrains-mono';
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { type Cleaned, type Container, type Heaps, type Image, type LogLine, type Look, SAFE, type Stock, WASTES, type Waste } from '../shared/docker.ts';
-import { Downloading, Images, Running, Volumes, calledImage } from './Stock.tsx';
+import { type Cleaned, type Container, type Heaps, type Image, type LogLine, type Look, SAFE, type Stock, WASTES, type Waste, troubleIn } from '../shared/docker.ts';
+import { Files, Made, Uses } from './Inside.tsx';
+import { Downloading, Images, Running, Volumes, calledImage, usedBy } from './Stock.tsx';
 import { ask, called, does, list, percent, sized, span, useAsked } from './docker.ts';
 import { Draw, type Drawn } from './drawings.tsx';
 import { Doing, type Failed, Sheet, things } from './parts.tsx';
@@ -14,9 +15,9 @@ import { useWindow } from './window.ts';
 
 const PARTS = { containers: { name: 'Containers', sign: 'box' }, images: { name: 'Images', sign: 'layers' }, volumes: { name: 'Volumes', sign: 'drive' } } as const;
 type Part = keyof typeof PARTS;
-const TABS = { logs: 'Logs', shell: 'Terminal' } as const;
+const TABS = { logs: 'Logs', shell: 'Terminal', files: 'Files', made: 'Settings', uses: 'Usage' } as const;
 type Tab = keyof typeof TABS;
-interface Step { own?: boolean; deep?: number; part?: Part; container?: string; tab?: Tab }
+interface Step { own?: boolean; deep?: number; part?: Part; container?: string; tab?: Tab; volume?: string; /** Where somebody is among the files, and whether that is one. */ path?: string; file?: boolean; /** How deep the list was from which this was opened. */ list?: number }
 const step = () => (history.state ?? {}) as Step;
 /** Where a page of a container is, seen from this device. One that only answers on the computer itself is nowhere else. */
 const isHere = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -30,7 +31,7 @@ export type Wish = 'clean' | 'start' | 'stop';
 export function Docker({ open, wish, accent, onCode, onClose, onSignedOut }: { open: boolean; wish: RefObject<Wish | null>; accent: string; onCode: ((path: string) => void) | null; onClose: () => void; onSignedOut: () => void }) {
   const frame = useRef<HTMLElement>(null);
   const { phone, full, setFull, drag, bar } = useWindow(frame, open);
-  const [{ part = 'containers', container, tab = 'logs' }, setAt] = useState<Step>({});
+  const [{ part = 'containers', container, tab = 'logs', volume, path = '/', file = false }, setAt] = useState<Step>({});
   const [wrong, setWrong] = useState<string | null>(null);
   const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
@@ -60,7 +61,10 @@ export function Docker({ open, wish, accent, onCode, onClose, onSignedOut }: { o
     if (deeper) history.pushState({ ...to, deep: (step().deep ?? 1) + 1 }, '', '#docker'); else history.replaceState(to, '', '#docker');
     setAt(to);
   };
-  const up = () => { if ((step().deep ?? 1) > 1) history.back(); else go({ container: undefined, tab: undefined }); };
+  const into = (what: { container: string; tab: Tab } | { volume: string }) => go({ ...what, path: undefined, file: undefined, list: step().deep ?? 1 }, true);
+  /** To the list, over all the folders that were opened since. */
+  const up = () => { const { deep = 1, list = 1 } = step(); if (deep > list) history.go(list - deep); else go({ container: undefined, tab: undefined, volume: undefined, path: undefined, file: undefined }); };
+  const toPlace = (path: string, file: boolean) => go({ path, file }, true);
   const act = async (what: string, more: object = {}) => {
     const soon = setTimeout(() => void again(), 120); // shows at once that it is on its way
     try { await does(what, more); } catch (error) { failed(error as Failed); }
@@ -88,8 +92,8 @@ export function Docker({ open, wish, accent, onCode, onClose, onSignedOut }: { o
   const remove = (c: Container) => setQuestion({ title: `Delete ${c.name}?`, does: 'Delete', bad: true, body: <p>{c.state !== 'stopped' && 'It is running, and is stopped first. '}What it saved outside of its volumes is lost. Its volumes and its image stay.</p>, go: async () => { await does('delete', { id: c.id }); if (step().container === c.id) up(); }, after: `${c.name} is deleted.` });
   const more = (c: Container, from: Element) => { const page = pageOf(c); offer(c.name, from, [
     ...(page ? [{ name: 'Open its page', sign: 'desktop' as const, go: () => { window.open(page, '_blank', 'noopener'); } }] : []),
-    { name: 'Logs', sign: 'rows', go: () => go({ container: c.id, tab: 'logs' }, !container) },
-    { name: 'Terminal', sign: 'terminal', off: c.state !== 'running', go: () => go({ container: c.id, tab: 'shell' }, !container) },
+    { name: 'Logs', sign: 'rows', go: () => (container ? go({ tab: 'logs' }) : into({ container: c.id, tab: 'logs' })) },
+    { name: 'Terminal', sign: 'terminal', off: c.state !== 'running', go: () => (container ? go({ tab: 'shell' }) : into({ container: c.id, tab: 'shell' })) },
     { name: 'Restart', sign: 'again', off: c.state !== 'running', go: () => void act('restart', { id: c.id }) },
     { name: 'Delete…', sign: 'bin', bad: true, go: () => remove(c) },
   ]); };
@@ -100,19 +104,20 @@ export function Docker({ open, wish, accent, onCode, onClose, onSignedOut }: { o
   ]); };
 
   const removeImage = (i: Image) => setQuestion({ title: `Delete ${calledImage(i)}?`, does: 'Delete', bad: true, body: <p>It takes {sized(i.bytes)}. To have it again, it has to be downloaded again, or built again when it was made here.</p>, go: () => does('delete-image', { id: i.id }), after: `${calledImage(i)} is deleted.`.replace(/^an (old|image) /, 'An $1 ') });
-  const removeVolume = ({ name, bytes }: Stock['volumes'][number]) => setQuestion({ title: `Delete ${called(name)}?`, does: 'Delete for good', bad: true, body: <p>{bytes ? `The ${sized(bytes)} saved in it are` : 'What is saved in it is'} lost for good. Nothing can bring {bytes ? 'them' : 'it'} back.</p>, go: () => does('delete-volume', { name }), after: `${called(name)} is deleted.`.replace(/^one w/, 'One w') });
+  const removeVolume = ({ name, bytes }: Stock['volumes'][number]) => setQuestion({ title: `Delete ${called(name)}?`, does: 'Delete for good', bad: true, body: <p>{bytes ? `The ${sized(bytes)} saved in it are` : 'What is saved in it is'} lost for good. Nothing can bring {bytes ? 'them' : 'it'} back.</p>, go: async () => { await does('delete-volume', { name }); if (step().volume === name) up(); }, after: `${called(name)} is deleted.`.replace(/^one w/, 'One w') });
 
   const c = look?.containers.find((x) => x.id === container);
-  const deep = Boolean(c);
+  const v = c ? undefined : stock?.volumes.find((x) => x.name === volume);
+  const deep = Boolean(c || v);
   const used = running.reduce((n, x) => n + x.memory, 0);
-  const broken = look?.containers.filter((x) => x.failed !== null && (x.state === 'looping' || Date.now() - (x.since ?? 0) < 86_400_000)) ?? [];
+  const trouble = troubleIn(look?.containers ?? []);
   const spare = heaps ? SAFE.reduce((n, w) => n + heaps[w].bytes, 0) : 0;
-  const one = c && <One key={c.id} c={c} tab={tab} accent={accent} phone={phone} shown={open} setTab={(t) => go({ tab: t })} onAct={(what) => void act(what, { id: c.id })} onMore={(from) => more(c, from)} onUp={phone ? undefined : up} onFail={failed} />;
+  const one = v ? <Volume key={v.name} v={v} path={path} file={file} onGo={toPlace} onDelete={() => removeVolume(v)} onUp={phone ? undefined : up} onFail={failed} /> : c && <One key={c.id} c={c} tab={tab} accent={accent} phone={phone} shown={open} setTab={(t) => go({ tab: t })} onAct={(what) => void act(what, { id: c.id })} onMore={(from) => more(c, from)} onUp={phone ? undefined : up} onFail={failed} path={path} file={file} onGo={toPlace} onCode={onCode} />;
   const lists = look && (
-    part === 'containers' ? <Containers all={look.containers} phone={phone} onAct={(what, of) => void act(what, of)} onOpen={(x) => go({ container: x.id, tab: 'logs' }, true)} onMore={more} onMoreOf={moreOf} />
+    part === 'containers' ? <Containers all={look.containers} phone={phone} onAct={(what, of) => void act(what, of)} onOpen={(x) => into({ container: x.id, tab: 'logs' })} onMore={more} onMoreOf={moreOf} />
       : !stock ? null
         : part === 'images' ? <Images all={stock.images} downloads={stock.downloads} phone={phone} onRun={setAsking} onDownload={() => setAsking('download')} onStop={(name) => void act('forget', { name })} onDelete={removeImage} />
-          : <Volumes all={stock.volumes} onDelete={removeVolume} />
+          : <Volumes all={stock.volumes} onOpen={(x) => into({ volume: x.name })} onDelete={removeVolume} />
   );
   const inUse = (all: { users: string[] }[] | undefined) => (!all ? '\u00a0' : all.length ? `${all.filter((x) => x.users.length).length} of ${all.length} in use` : 'None yet');
   const inShort = { containers: look?.containers.length ? `${look.containers.filter((x) => x.state === 'running').length} of ${look.containers.length} running` : 'None yet', images: inUse(stock?.images), volumes: inUse(stock?.volumes) };
@@ -129,9 +134,9 @@ export function Docker({ open, wish, accent, onCode, onClose, onSignedOut }: { o
       {!look && <div className="resting looking" role="status"><span className="hopping"><Whale /></span><h3>Looking for Docker…</h3></div>}
       {look && !runs && <Resting look={look} onStart={() => void act('start-docker')} />}
       {look && runs && (deep ? one : <>
-        <div className="mood" data-fine={!broken.length || undefined}>
-          <i><Draw it={broken.length ? 'alert' : 'tick'} /></i>
-          <div role="status"><h3>{!broken.length ? 'Docker is running' : broken.length > 1 ? `${broken.length} containers stopped with a mistake` : broken[0]!.state === 'looping' ? `${broken[0]!.name} keeps stopping` : `${broken[0]!.name} stopped with a mistake`}</h3><p>{running.length ? `${things(running.length, 'container')} ${running.length === 1 ? 'runs' : 'run'}, with ${sized(used, 1024)} of memory.` : 'Nothing is running in it.'}</p></div>
+        <div className="mood" data-fine={!trouble || undefined}>
+          <i><Draw it={trouble ? 'alert' : 'tick'} /></i>
+          <div role="status"><h3>{trouble ?? 'Docker is running'}</h3><p>{running.length ? `${things(running.length, 'container')} ${running.length === 1 ? 'runs' : 'run'}, with ${sized(used, 1024)} of memory.` : 'Nothing is running in it.'}</p></div>
           <button type="button" className="sweep" onClick={() => setCleaning(true)}><Draw it="broom" /><b>Clean up</b><small>{!heaps ? '\u00a0' : spare ? sized(spare) : WASTES.some((w) => heaps[w].items.length) ? 'Have a look' : 'All clean'}</small></button>
           <button type="button" className="tool" aria-label="Docker itself" disabled={!look.control} title={look.control ? undefined : 'Homeport can only stop and restart Docker Desktop.'} onClick={(e) => offer('Docker itself', e.currentTarget, [{ name: 'Restart Docker…', sign: 'again', go: () => stopDocker(true) }, { name: 'Stop Docker…', sign: 'stop', go: () => stopDocker() }])}><Draw it="dots" /></button>
         </div>
@@ -144,7 +149,7 @@ export function Docker({ open, wish, accent, onCode, onClose, onSignedOut }: { o
         </div>}
       </>)}
       {asking === 'download' && <Downloading onClose={() => setAsking(null)} onDone={async () => { await count(); setAsking(null); }} />}
-      {asking && asking !== 'download' && <Running image={asking} volumes={stock?.volumes ?? []} onClose={() => setAsking(null)} onDone={async (id) => { void weigh(); await Promise.all([again(), count()]); setAsking(null); go({ container: id, tab: 'logs' }, true); }} />}
+      {asking && asking !== 'download' && <Running image={asking} volumes={stock?.volumes ?? []} onClose={() => setAsking(null)} onDone={async (id) => { void weigh(); await Promise.all([again(), count()]); setAsking(null); into({ container: id, tab: 'logs' }); }} />}
       {cleaning && <Cleaning onClose={() => setCleaning(false)} onDone={({ bytes, kept }) => { setCleaning(false); setSaid({ text: `${bytes ? `${sized(bytes)} are free again.` : 'Cleaned up.'}${kept.length ? ` Docker kept ${list(kept)}, because something still uses ${kept.length === 1 ? 'it' : 'them'}.` : ''}` }); void again(); void count(); void weigh(); }} />}
       {question && <div className={question.bad ? 'risky' : undefined}><Doing title={question.title} does={question.does} onClose={() => setQuestion(null)} onDo={async () => { await question.go(); setQuestion(null); if (question.after) setSaid({ text: question.after }); await Promise.all([again(), count()]); void weigh(); }}>{question.body}</Doing></div>}
       {menu && <Sheet label={menu.label} at={menu.at} onClose={() => setMenu(null)}>{phone && <h2 className="of">{menu.label}</h2>}{menu.choices.map((x) => <button key={x.name} type="button" className={x.bad ? 'bad' : undefined} disabled={x.off} onClick={() => { setMenu(null); x.go(); }}><Draw it={x.sign} />{x.name}</button>)}</Sheet>}
@@ -240,7 +245,7 @@ function Cleaning({ onClose, onDone }: { onClose: () => void; onDone: (cleaned: 
 }
 
 // ---------- one container
-function One({ c, tab, accent, phone, shown, setTab, onAct, onMore, onUp, onFail }: { c: Container; tab: Tab; accent: string; phone: boolean; shown: boolean; setTab: (t: Tab) => void; onAct: (what: string) => void; onMore: (from: Element) => void; onUp?: () => void; onFail: (error: Failed) => void }) {
+function One({ c, tab, accent, phone, shown, setTab, onAct, onMore, onUp, onFail, path, file, onGo, onCode }: { path: string; file: boolean; onGo: (path: string, file: boolean) => void; onCode: ((path: string) => void) | null; c: Container; tab: Tab; accent: string; phone: boolean; shown: boolean; setTab: (t: Tab) => void; onAct: (what: string) => void; onMore: (from: Element) => void; onUp?: () => void; onFail: (error: Failed) => void }) {
   const on = c.state === 'running'; const page = pageOf(c); const port = c.page?.port ?? c.ports[0]?.here;
   return (
     <div className="inner">
@@ -250,10 +255,22 @@ function One({ c, tab, accent, phone, shown, setTab, onAct, onMore, onUp, onFail
         <Power c={c} onAct={onAct} /><button type="button" className="tool" disabled={!on} aria-label={`Restart ${c.name}`} onClick={() => onAct('restart')}><Draw it="again" /></button><button type="button" className="tool" aria-label={`More for ${c.name}`} onClick={(e) => onMore(e.currentTarget)}><Draw it="dots" /></button>
       </div>
       <div role="radiogroup" aria-label="What is shown" className="segments views">{(Object.keys(TABS) as Tab[]).map((t) => <label key={t}><input type="radio" name="docker-tab" checked={tab === t} onChange={() => setTab(t)} /><span>{TABS[t]}</span></label>)}</div>
-      {tab === 'logs' ? <Logs c={c} shown={shown} onFail={onFail} /> : on ? <Shell key={c.since} c={c} accent={accent} phone={phone} shown={shown} onFail={onFail} /> : <p className="wait off">It has to run first.</p>}
+      {tab === 'logs' ? <Logs c={c} shown={shown} onFail={onFail} /> : tab === 'files' ? <Files of={{ id: c.id }} path={path} file={file} off={!on} onGo={onGo} onFail={onFail} /> : tab === 'made' ? <Made c={c} onCode={onCode} onFail={onFail} /> : tab === 'uses' ? <Uses c={c} shown={shown} onFail={onFail} /> : on ? <Shell key={c.since} c={c} accent={accent} phone={phone} shown={shown} onFail={onFail} /> : <p className="wait off">It has to run first.</p>}
     </div>
   );
 }
+
+/** What is saved in a volume, without the container that uses it. */
+const Volume = ({ v, path, file, onGo, onDelete, onUp, onFail }: { v: Stock['volumes'][number]; path: string; file: boolean; onGo: (path: string, file: boolean) => void; onDelete: () => void; onUp?: () => void; onFail: (error: Failed) => void }) => (
+  <div className="inner">
+    <div className="inner-head">
+      {onUp && <button type="button" className="tool" aria-label="Back" onClick={onUp}><Draw it="back" /></button>}
+      <div><h3 tabIndex={-1} title={v.name}>{called(v.name).replace(/^one w/, 'W')}</h3><p>{[v.bytes !== null && sized(v.bytes), usedBy(v.users)].filter(Boolean).join(', ').replace(', Used', ', used').replace(', Nothing', ', nothing')}</p></div>
+      <button type="button" className="tool" disabled={v.users.length > 0} aria-label={`Delete ${called(v.name)}`} title={v.users.length ? 'It is in use' : undefined} onClick={onDelete}><Draw it="bin" /></button>
+    </div>
+    <Files of={{ volume: v.name }} path={path} file={file} off={!v.users.length} onGo={onGo} onFail={onFail} />
+  </div>
+);
 
 const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 /** So many lines stay on the page while new ones come. */

@@ -54,15 +54,16 @@ function useRoom(line: number, taken: number) {
   return { el, rows };
 }
 
-function Meters({ shows }: { shows: Widget & { kind: 'computer' } }) {
+function Meters({ shows }: { shows: Widget & { kind: 'computer' | 'docker' } }) {
   const { mood } = shows;
   // When something is wrong, the sentence about it needs the room of the others.
   const about = shows.meters.filter((m) => m.name.toLowerCase() === mood.about);
+  const off = shows.kind === 'docker' && !shows.meters.length;
   const meters = mood.fine ? shows.meters : about.length ? about : shows.meters.slice(-1);
   return (
     <>
-      <div className="saying" data-fine={mood.fine || undefined}><i><Draw it={mood.fine ? 'tick' : 'alert'} /></i><div><b>{mood.title}</b>{!mood.fine && <small>{mood.more}</small>}</div></div>
-      <dl>{meters.map((m) => <div key={m.name}><dt>{m.name}</dt><dd className="meter"><i style={{ width: `${m.part * 100}%` }} /></dd><dd>{m.says}</dd></div>)}</dl>
+      <div className="saying" data-fine={mood.fine || undefined} data-off={off || undefined}><i><Draw it={off ? 'stop' : mood.fine ? 'tick' : 'alert'} /></i><div><b>{mood.title}</b>{(off || !mood.fine) && <small>{mood.more}</small>}</div></div>
+      {!off && <dl>{meters.map((m) => <div key={m.name}><dt>{m.name}</dt><dd className="meter"><i style={{ width: `${m.part * 100}%` }} /></dd><dd>{m.says}</dd></div>)}</dl>}
     </>
   );
 }
@@ -146,16 +147,16 @@ export function Widgets({ ids, apps, on, onShape, onOpen, onSignedOut }: { ids: 
       {ids.map((id, i) => {
         const { kind, of } = partsOf(id)!;
         const shows = looks?.[id] ?? undefined;
-        const name = kind === 'computer' ? 'Computer' : kind === 'note' ? titleOf(of) : kind === 'folder' ? baseOf(of) || of : (apps.find((a) => a.id === of)?.name ?? of);
+        const name = kind === 'computer' ? 'Computer' : kind === 'docker' ? 'Docker' : kind === 'note' ? titleOf(of) : kind === 'folder' ? baseOf(of) || of : (apps.find((a) => a.id === of)?.name ?? of);
         const { w, h } = sizes[i]!;
         let inside: ReactNode;
-        if (shows?.kind === 'computer') inside = <Meters shows={shows} />;
+        if (shows?.kind === 'computer' || shows?.kind === 'docker') inside = <Meters shows={shows} />;
         else if (shows?.kind === 'note') inside = <><h2 dir="auto">{name}</h2><List path={of} rows={shows.rows} onChanged={again} /></>;
         else if (shows?.kind === 'folder') inside = <><h2 dir="auto">{name}</h2><Newer folder={of} files={shows.files} onOpen={(file) => onOpen(id, file)} /></>;
         else if (shows?.kind === 'app') inside = <Own name={name} content={shows.content} />;
         else inside = <><h2 dir="auto">{name}</h2><p>{shows ? shows.why : looks && id in looks ? 'Waiting for the computer…' : '\u00a0'}</p></>;
         return (
-          <section key={id} data-widget={id} data-size={`${w}x${h}`} data-from={kind === 'app' ? of : { computer: '@computer', note: '@notes', folder: '@files' }[kind]} className={`widget of-${kind}`} aria-label={name}>
+          <section key={id} data-widget={id} data-size={`${w}x${h}`} data-from={kind === 'app' ? of : { computer: '@computer', docker: '@docker', note: '@notes', folder: '@files' }[kind]} className={`widget of-${kind === 'docker' ? 'computer' : kind}`} aria-label={name}>
             <button type="button" className="whole" aria-label={`Open ${name}`} onClick={() => onOpen(id)} />
             {inside}
           </section>

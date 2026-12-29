@@ -130,7 +130,7 @@ export function createApp(controls: Controls) {
   app.route('/api/computer', computerApi(computer, controls.config));
   app.route('/api/docker', dockerApi(docker));
   app.route('/api/news', newsApi(admin, controls.config));
-  app.route('/api/widgets', widgetsApi((c) => (admin(c) ? 'open' : 'locked'), { computer, notes, files }, controls.config));
+  app.route('/api/widgets', widgetsApi((c) => (admin(c) ? 'open' : 'locked'), { computer, docker, notes, files }, controls.config));
   app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 
   for (const file of [...LOGO, 'favicon.ico']) app.get(`/${file}`, async (c) => {

@@ -44,3 +44,40 @@ export interface LogLine { /** As Docker writes it, to the billionth of a second
 const BAD = /\b(ERROR|FATAL|PANIC|CRITICAL|Traceback)\b|\b\w*(Error|Exception)\b|^\W*(error|fatal|panic)\b|\blevel"?\s*[=:]\s*"?(error|fatal|panic|critical)\b/;
 /** Many programs write everything to the output for mistakes, so only the words themselves say whether it is one. */
 export const isBad = (text: string) => BAD.test(text);
+
+/** What is in a folder inside of a container or a volume. */
+export interface Inner { name: string; kind: 'folder' | 'file' | 'other'; /** It only leads to something else. */ link: boolean; size: number; changed: number }
+export interface Inside {
+  /** Null for a file. */
+  items: Inner[] | null;
+  /** Null for a folder. `text` is null when it cannot be shown as one, and `cut` when that is only its beginning. */
+  file: { size: number; changed: number; text: string | null; cut: boolean } | null;
+  /** There was too much to go through all of it, so something may be missing. */
+  part: boolean;
+}
+/** Pictures that every browser shows by itself, with their type. */
+export const PICTURES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml', ico: 'image/x-icon', bmp: 'image/bmp' };
+export const typeOf = (name: string) => PICTURES[/\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? ''] ?? null;
+
+/** How a container was made. */
+export interface Facts {
+  image: string; made: number; /** Null when there may be a password in it, until somebody asks for it. */ starts: string | null; user: string; folder: string;
+  again: { name: 'no' | 'always' | 'unless-stopped' | 'on-failure'; tries: number };
+  ports: { here: number | null; inside: number; kind: string; near: boolean }[];
+  keeps: { kind: 'volume' | 'folder' | 'memory'; from: string; inside: string; reads: boolean }[];
+  networks: string[]; /** The most memory it may use, when there is a limit. */ most: number | null;
+  /** `own` is false for those that came with the image. The value is null when it may be a password. */
+  settings: { name: string; value: string | null; own: boolean }[];
+}
+/** What a container used, minute by minute or in quarters of an hour. `null` stands for the time in which it was off or nobody measured. */
+export interface Used { until: number; step: number; /** Percent of one core. */ cpu: (number | null)[]; memory: (number | null)[] }
+export interface Usage { cpu: number | null; memory: number | null; hour: Used; day: Used }
+const SECRET = /pass|pwd|secret|token|key|auth|credential|private|salt|cert|dsn|cookie|session|jwt|signature/i;
+/** Rather hides one too many. An address with a password in it counts as well. */
+export const isSecret = (name: string, value = '') => SECRET.test(name) || /:\/\/[^/\s@]*:[^/\s@]+@|-----BEGIN|\beyJ[\w-]{10,}\./.test(value);
+
+/** One sentence about those that are not as they should be, or null when all is well. What stopped long ago is no news any more. */
+export function troubleIn(all: Pick<Container, 'name' | 'state' | 'failed' | 'since'>[]): string | null {
+  const bad = all.filter((c) => c.failed !== null && (c.state === 'looping' || Date.now() - (c.since ?? 0) < 86_400_000));
+  return !bad.length ? null : bad.length > 1 ? `${bad.length} containers stopped with a mistake` : bad[0]!.state === 'looping' ? `${bad[0]!.name} keeps stopping` : `${bad[0]!.name} stopped with a mistake`;
+}

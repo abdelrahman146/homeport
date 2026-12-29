@@ -9,7 +9,7 @@ import { Draw } from './drawings.tsx';
 import { asker } from './parts.tsx';
 
 /** What can be put on the desktop, as far as it is turned on. */
-export interface Offers { computer: boolean; notes: boolean; files: boolean; apps: AppView[] }
+export interface Offers { computer: boolean; docker: boolean; notes: boolean; files: boolean; apps: AppView[] }
 
 interface Choice { id: string; name: string; sub: string }
 async function choicesOf(what: 'note' | 'folder'): Promise<Choice[]> {
@@ -50,7 +50,7 @@ export function WidgetChoices({ offers }: { offers: Offers }) {
   const without = useWithoutRoom();
   const [asking, setAsking] = useState<'note' | 'folder' | null>(null);
   const own = chosen.flatMap((id) => { const it = partsOf(id)!; return it.kind === 'note' && offers.notes ? [{ id, name: titleOf(it.of), about: 'Note' }] : it.kind === 'folder' && offers.files ? [{ id, name: baseOf(it.of) || it.of, about: 'Folder' }] : []; });
-  const rows = [...(offers.computer ? [{ id: 'computer', name: 'Computer', about: 'Whether everything is fine, battery and memory' }] : []), ...offers.apps.filter((a) => a.widget).map((a) => ({ id: `app:${a.id}`, name: a.name, about: a.description || 'Brings its own' })), ...own];
+  const rows = [...(offers.computer ? [{ id: 'computer', name: 'Computer', about: 'Whether everything is fine, battery and memory' }] : []), ...(offers.docker ? [{ id: 'docker', name: 'Docker', about: 'How many containers run, and what they use' }] : []), ...offers.apps.filter((a) => a.widget).map((a) => ({ id: `app:${a.id}`, name: a.name, about: a.description || 'Brings its own' })), ...own];
   return (
     <>
       {rows.map(({ id, name, about }) => {

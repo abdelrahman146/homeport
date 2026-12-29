@@ -5,7 +5,7 @@ import { lstat, open, rename, rm, stat } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import type { Readable } from 'node:stream';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import type { Context, Hono } from 'hono';
@@ -129,3 +129,12 @@ export function guard(app: Hono, may: (c: Context) => 'open' | 'locked' | null, 
   });
 }
 export const said = async (c: Context) => (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+
+// ---------- giving out a file
+/** Always saved and never shown as a page: a file could hold a page that acts in the name of the admin. */
+export const saved = (name: string, type = 'application/octet-stream') => ({
+  'Content-Type': type, 'Content-Disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+  'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'no-store',
+});
+/** What a program reads, as what a browser gets. */
+export const body = (stream: Readable) => Readable.toWeb(stream) as ReadableStream;

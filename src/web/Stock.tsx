@@ -6,7 +6,7 @@ import { Doing, things } from './parts.tsx';
 
 /** What Docker keeps: images and volumes, and what is on its way here. */
 export const calledImage = ({ name, tag }: Image) => (!name ? 'an image without a name' : tag ? `${name}:${tag.split(', ')[0]}` : `an old version of ${name}`);
-const usedBy = (users: string[]) => (users.length ? `Used by ${list(users)}` : 'Nothing uses it');
+export const usedBy = (users: string[]) => (users.length ? `Used by ${list(users)}` : 'Nothing uses it');
 
 export function Images({ all, downloads, phone, onRun, onDownload, onStop, onDelete }: { all: Image[]; downloads: Download[]; phone: boolean; onRun: (i: Image) => void; onDownload: () => void; onStop: (name: string) => void; onDelete: (i: Image) => void }) {
   return (
@@ -35,12 +35,12 @@ function Coming({ d: { name, step, done, total, part, problem } }: { d: Download
   );
 }
 
-export function Volumes({ all, onDelete }: { all: Volume[]; onDelete: (v: Volume) => void }) {
+export function Volumes({ all, onOpen, onDelete }: { all: Volume[]; onOpen: (v: Volume) => void; onDelete: (v: Volume) => void }) {
   return (
     <>
       <div className="crew-head"><h4>{things(all.length, 'volume')}</h4></div>
       <ul className="boxes stock">{all.map((v) => <li key={v.name}>
-        <span className="unit"><span><b title={v.name}>{called(v.name).replace(/^one w/, 'W')}</b><small>{usedBy(v.users)}</small></span></span><em>{v.bytes === null ? '' : sized(v.bytes)}</em>
+        <button type="button" className="unit" onClick={() => onOpen(v)}><span><b title={v.name}>{called(v.name).replace(/^one w/, 'W')}</b><small>{usedBy(v.users)}</small></span></button><em>{v.bytes === null ? '' : sized(v.bytes)}</em>
         <button type="button" className="tool" disabled={v.users.length > 0} aria-label={`Delete ${called(v.name)}`} title={v.users.length ? 'It is in use' : undefined} onClick={() => onDelete(v)}><Draw it="bin" /></button>
       </li>)}</ul>
       <p className="hint">Volumes are where containers keep what has to last, such as a database. One that is in use cannot be deleted.</p>

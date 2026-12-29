@@ -11,6 +11,7 @@ import { createRoot } from 'react-dom/client';
 import type { AppState, AppView, View } from '../shared/types.ts';
 import { partsOf } from '../shared/widgets.ts';
 import { showsAs } from '../shared/files.ts';
+import { FolderColour } from './drawings.tsx';
 import { SettingsPanel, Switch } from './Settings.tsx';
 import { Happened, Notice, deviceName, leaveDevice, useNews } from './News.tsx';
 import type { DockerState } from '../shared/docker.ts';
@@ -298,11 +299,11 @@ function App() {
   const boss = Boolean(view?.admin) && !away;
   const widgets = boss ? chosenWidgets.filter((id) => {
     const { kind, of } = partsOf(id)!;
-    return kind === 'app' ? apps.some((a) => a.id === of && a.widget) : { computer, note: notes, folder: files }[kind] === 'open';
+    return kind === 'app' ? apps.some((a) => a.id === of && a.widget) : { computer, docker, note: notes, folder: files }[kind] === 'open';
   }) : [];
   const openWidget = (id: string, file?: { name: string; folder: boolean }) => {
     const { kind, of } = partsOf(id)!;
-    if (kind === 'computer') show('computer');
+    if (kind === 'computer' || kind === 'docker') show(kind);
     else if (kind === 'note') { noteToOpen.current = of; show('notes'); }
     else if (kind === 'folder') { folderToOpen.current = file?.folder ? { folder: `${of.replace(/\/$/, '')}/${file.name}` } : { folder: of, ...(file && showsAs(file.name) && { file: file.name }) }; show('files'); }
     else { const app = apps.find((a) => a.id === of); if (app) launch(app); }
@@ -313,10 +314,11 @@ function App() {
   useEffect(() => { if (open === 'control' && boss) void loadNews(); }, [open, boss, loadNews, view?.news]);
   const telling = told !== null && open !== 'control';
   useEffect(() => { if (told && open === 'control') nextNotice(); }, [told, open, nextNotice]); // it is in the list there
-  const pictureOf = (t: Pick<Told, 'by' | 'app'>) => { const app = apps.find((a) => a.id === t.app); return app ? <Icon app={app} /> : t.by === 'computer' ? <Pulse /> : t.by === 'command' ? <Prompt /> : <Gear />; };
+  const pictureOf = (t: Pick<Told, 'by' | 'app'>) => { const app = apps.find((a) => a.id === t.app); return app ? <Icon app={app} /> : t.by === 'computer' ? <Pulse /> : t.by === 'docker' ? <Whale /> : t.by === 'command' ? <Prompt /> : <Gear />; };
   const openTold = (t: Told) => {
     const app = apps.find((a) => a.id === t.app);
     if (t.to === '/#computer' && computer === 'open') show('computer');
+    else if (t.to === '/#docker' && docker === 'open') show('docker');
     else if (app && t.by === 'apps') show('control');
     else if (app && t.to === `/apps/${app.id}/`) launch(app);
     else if (app) location.assign(t.to);
@@ -368,6 +370,7 @@ function App() {
   return (
     <div ref={root} className="desk" data-widgets={widgets.length ? '' : undefined}>
       <canvas ref={canvas} aria-hidden="true" />
+      <FolderColour />
       <div data-part="safe" className="safe" />
       {view && (
         <>
@@ -429,7 +432,7 @@ function App() {
                 </footer>
               </section>
               {boss && <Notice now={telling ? told : null} over={isWindow(open)} picture={pictureOf} onOpen={openTold} onOver={nextNotice} />}
-              <SettingsPanel open={open === 'settings'} hidden={hidden.flatMap((id) => { const app = apps.find((a) => a.id === id); return app ? [{ id, name: app.name, picture: <Icon app={app} /> }] : windows.some((win) => `@${win}` === id) ? [{ id, name: own(id).name, picture: own(id).icon() }] : []; })} onOpen={choose} terminal={terminal === 'open'} widgets={boss ? { computer: computer === 'open', notes: notes === 'open', files: files === 'open', apps } : null} onClose={() => show(null)} />
+              <SettingsPanel open={open === 'settings'} hidden={hidden.flatMap((id) => { const app = apps.find((a) => a.id === id); return app ? [{ id, name: app.name, picture: <Icon app={app} /> }] : windows.some((win) => `@${win}` === id) ? [{ id, name: own(id).name, picture: own(id).icon() }] : []; })} onOpen={choose} terminal={terminal === 'open'} widgets={boss ? { computer: computer === 'open', docker: docker === 'open', notes: notes === 'open', files: files === 'open', apps } : null} onClose={() => show(null)} />
             </>
           )}
         </>

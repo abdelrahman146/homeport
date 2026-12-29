@@ -34,9 +34,13 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 | Computer: the past, the sentence, staying awake, its API | `src/server/computer.ts` |
 | Computer: its window | `src/web/Computer.tsx` |
 | Docker: finding it, speaking to it, starting and stopping it | `src/server/engine.ts` |
-| Docker: containers, logs, cleaning up, its API | `src/server/docker.ts` |
+| Docker: logs, cleaning up, its API | `src/server/docker.ts` |
+| Docker: the containers and what is done to them | `src/server/containers.ts` |
+| Docker: files inside containers and volumes | `src/server/inside.ts`, `src/server/tar.ts` |
+| Docker: how a container was made | `src/server/facts.ts` |
+| Docker: usage over time, and noticing what stopped | `src/server/watch.ts` |
 | Docker: images, volumes, downloads, new containers | `src/server/stock.ts` |
-| Docker: its window | `src/web/Docker.tsx` |
+| Docker: its window | `src/web/Docker.tsx`, `src/web/Stock.tsx`, `src/web/Inside.tsx` |
 | Widgets: what each of them shows, and asking the apps | `src/server/widgets.ts`, `src/shared/widgets.ts` |
 | Widgets: drawing them, choosing them, and which are there | `src/web/Widgets.tsx`, `src/web/Choices.tsx`, `src/web/arrangement.ts` |
 | Widgets: which place each of them gets | `src/web/grid.ts` |
@@ -155,11 +159,15 @@ One Node.js process, started by macOS at login. It runs nginx as its child, answ
 * The settings of a container often hold passwords. They are never written to the log.
 * The size of a volume takes long to measure. It is known from the last time that Clean up counted.
 * The terminal inside a container is a third process of `terminal-host.ts`. The page can only name a container. The command is always the same.
+* Files in a running container are listed with a small fixed script inside it. The path is handed over as an argument, never as code. A container that is off, or has no shell, is read through the archive that Docker makes of a folder, which can take a while for a big one, so what was found is kept for a minute.
+* A volume is read through a container that uses it. When there is none, one is made with the volume read-only, never started, and deleted right after. It carries the label `homeport.helper` and is never listed. One that was left behind is deleted the next time.
+* Values of settings that look secret are not sent to the page before somebody asks for that one. `isSecret` in `src/shared/docker.ts` decides, and rather hides too much.
+* `watch.ts` looks every 15 seconds, and more rarely while nothing runs. The past is kept by the name of a container, so it goes on when a new one takes its place. A container that somebody stopped, here or elsewhere, is told from one that failed by asking Docker whether it was sent a signal. When Docker itself ends, nothing is told.
 * Tests use a pretend Docker, `test/fake-docker.ts`, with a pretend `docker` command. `HOMEPORT_DOCKER` names the command to use. Tests must always set it, so that they never reach a real Docker.
 
 ## Widgets
 
-* A widget is named by what it shows: `computer`, `note:<path>`, `folder:<path>` or `app:<id>`. Each browser keeps the names and their order. The places follow from the order and the size of the screen, so there is nothing else to keep.
+* A widget is named by what it shows: `computer`, `docker`, `note:<path>`, `folder:<path>` or `app:<id>`. Each browser keeps the names and their order. The places follow from the order and the size of the screen, so there is nothing else to keep.
 * The page asks for all of them in one request, `/api/widgets/look`, every four seconds while the desktop can be seen. One that has not answered after three seconds does not keep the others waiting. Answers are kept for a moment, so several pages cost no more than one.
 * A widget shows no more than its window does: without `notes: true` there are no notes, and without `files: true` only those in `Documents/Notes`.
 * Homeport itself asks an app, at the port and path in the config, and passes on only the fields it knows, as text. So an app cannot put code or its own look on the desktop.
